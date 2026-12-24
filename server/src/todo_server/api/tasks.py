@@ -38,6 +38,7 @@ class TaskCreate(BaseModel):
     repeat_after: str | None = None
     repeat_rule: str | None = None
     target_interval: str | None = None
+    show_days_before: int | None = None
 
 
 class TaskEdit(BaseModel):
@@ -53,6 +54,7 @@ class TaskEdit(BaseModel):
     repeat_after: str | None = None
     repeat_rule: str | None = None
     target_interval: str | None = None
+    show_days_before: int | None = None
 
 
 class TriggerOut(BaseModel):
@@ -83,6 +85,7 @@ class TaskOut(BaseModel):
     triggers: list[TriggerOut]
     last_done_at: datetime | None
     target_interval: str | None
+    show_days_before: int | None
     is_stale: bool = False
     waiting: WaitingOut | None
     created_by: UUID
@@ -170,6 +173,7 @@ def edit_task(request: Request, user: CurrentUser, task_id: UUID, body: TaskEdit
     changes = {name: getattr(body, name) for name in body.model_fields_set}
     if "due_date" in changes and changes["due_date"] is None:
         changes.setdefault("due_time", None)
+        changes.setdefault("show_days_before", None)
     with _http_errors(), request.app.state.db.unit_of_work() as uow:
         current = service.details_of(service.get_task(uow, user, task_id, now=utc_now()), user)
         current = service.with_behaviour(current, changes.get("behaviour", current.behaviour))

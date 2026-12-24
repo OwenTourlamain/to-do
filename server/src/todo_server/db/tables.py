@@ -58,6 +58,7 @@ class TaskRow(Base):
     behaviour: Mapped[Behaviour] = mapped_column(str_enum(Behaviour, "behaviour"))
     status: Mapped[TaskStatus] = mapped_column(str_enum(TaskStatus, "status"))
     target_interval: Mapped[str | None] = mapped_column(String(16))
+    show_days_before: Mapped[int | None]
     waiting_reason: Mapped[str | None] = mapped_column(Text)
     waiting_until: Mapped[datetime | None]
     created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))

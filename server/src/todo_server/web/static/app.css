@@ -90,7 +90,8 @@ footer {
 .kinds legend { padding: 0; font-weight: 600; }
 .kinds label { margin: 0; font-weight: 400; }
 .repeat-fields { display: grid; gap: 0.4rem; }
-.repeat-fields input[type="number"] { width: 4.5rem; }
+.repeat-fields input[type="number"],
+.due-fields input[type="number"] { width: 4.5rem; }
 /* Only show the fields that the chosen kind of task uses. */
 .task-form:not(:has([value="once"]:checked)) .for-once,
 .task-form:not(:has([value="recurring"]:checked)) .for-recurring,

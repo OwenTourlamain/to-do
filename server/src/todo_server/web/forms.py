@@ -26,10 +26,11 @@ def read_task_form(
         behaviour = Behaviour(form.get("behaviour", Behaviour.ONCE))
     except ValueError as error:
         raise InvalidTask("Choose a kind of task.") from error
-    due_date = due_time = None
+    due_date = due_time = show_days_before = None
     if behaviour in (Behaviour.ONCE, Behaviour.RECURRING):
         due_date = read_date(form, "due_date")
         due_time = _parse(time, form.get("due_time"), "Enter the time as hours:minutes.")
+        show_days_before = _days(form.get("show_days_before"))
     repeat_after = repeat_rule = None
     if behaviour is Behaviour.RECURRING:
         if form.get("repeat_mode", "after") == "after":
@@ -42,10 +43,20 @@ def read_task_form(
         behaviour=behaviour,
         due_date=due_date,
         due_time=due_time,
+        show_days_before=show_days_before,
         repeat_after=repeat_after,
         repeat_rule=repeat_rule,
         target_interval=_interval(form, "target") if behaviour is Behaviour.HABIT else None,
     )
+
+
+def _days(text: str | None) -> int | None:
+    if not text:
+        return None
+    try:
+        return int(text)
+    except ValueError as error:
+        raise InvalidTask("Enter how many days before it's due as a number.") from error
 
 
 def _rule(form: Mapping[str, str], start: date, current: TaskDetails | None) -> str:
@@ -91,6 +102,7 @@ def fill_task_form(details: TaskDetails) -> dict[str, str]:
         "behaviour": details.behaviour,
         "due_date": details.due_date.isoformat() if details.due_date else "",
         "due_time": details.due_time.isoformat("minutes") if details.due_time else "",
+        "show_days_before": str(details.show_days_before or ""),
         "target_count": str(target.count),
         "target_unit": target.unit,
     }

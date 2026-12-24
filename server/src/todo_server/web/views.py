@@ -16,7 +16,7 @@ class TaskView:
     task: Task
     due: str | None
     overdue: bool
-    later: bool  # not due until after today
+    later: bool  # not due yet, nor soon enough to show early
     repeats: str | None
     last_done: str | None  # for habits: how long ago
     target: str | None
@@ -34,11 +34,12 @@ def view_task(
     latest: Completion | None = None,
 ) -> TaskView:
     today = now.astimezone(tz).date()
+    days_left = (task.due.at.astimezone(tz).date() - today).days if task.due else 0
     return TaskView(
         task=task,
-        due=describe_due(task.due, now, tz) if task.due else None,
+        due=_describe_when(task, days_left, now, tz),
         overdue=task.due is not None and is_overdue(task.due, now, tz),
-        later=task.due is not None and task.due.at.astimezone(tz).date() > today,
+        later=days_left > (task.show_days_before or 0),
         repeats=_describe_repeat(task),
         last_done=_describe_last_done(task, now, tz),
         target=_describe_target(task),
@@ -130,6 +131,16 @@ def view_history(entry: Completion, now: datetime, tz: ZoneInfo) -> HistoryView:
     return HistoryView(
         entry=entry, what=what, when=describe_due(Due(at=entry.at, all_day=False), now, tz)
     )
+
+
+def _describe_when(task: Task, days_left: int, now: datetime, tz: ZoneInfo) -> str | None:
+    """When it is due, with a countdown if it is only being shown early."""
+    if task.due is None:
+        return None
+    text = describe_due(task.due, now, tz)
+    if not 1 <= days_left <= (task.show_days_before or 0):
+        return text
+    return f"Due in {days_left} days, {text}" if days_left > 1 else f"Due {text.lower()}"
 
 
 def describe_due(due: Due, now: datetime, tz: ZoneInfo) -> str:

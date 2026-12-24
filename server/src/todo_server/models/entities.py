@@ -70,6 +70,7 @@ class Task:
     next_due_all_day: bool = False
     last_done_at: datetime | None = None
     target_interval: str | None = None  # how often a habit should be done, such as P2D
+    show_days_before: int | None = None  # bring it to attention this long before it is due
     waiting: Waiting | None = None  # set while the status is waiting
 
     @property

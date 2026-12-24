@@ -58,6 +58,10 @@
     <label for="due-time">Time (optional)</label>
     <input id="due-time" type="time" name="due_time" value="{{ values.due_time }}">
   </div>
+  <div>
+    <label for="show-days-before">Show it early (optional)</label>
+    <div><input id="show-days-before" type="number" name="show_days_before" value="{{ values.show_days_before }}" min="1" max="365"> days before</div>
+  </div>
 </div>
 
 <label for="notes">Notes</label>

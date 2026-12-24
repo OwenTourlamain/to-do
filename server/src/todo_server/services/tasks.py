@@ -60,6 +60,7 @@ class TaskDetails:
     repeat_after: str | None = None  # an interval such as P3D, counted from the last completion
     repeat_rule: str | None = None  # or a fixed schedule: an RRULE such as FREQ=WEEKLY;BYDAY=MO
     target_interval: str | None = None  # how often to do a habit, such as P2D
+    show_days_before: int | None = None  # for a task with a due date
 
 
 def details_of(task: Task, user: User) -> TaskDetails:
@@ -78,6 +79,7 @@ def details_of(task: Task, user: User) -> TaskDetails:
         repeat_after=config.get(TriggerKind.AFTER_COMPLETION, {}).get("interval"),
         repeat_rule=rule,
         target_interval=task.target_interval,
+        show_days_before=task.show_days_before,
     )
 
 
@@ -90,7 +92,7 @@ def with_behaviour(details: TaskDetails, behaviour: Behaviour) -> TaskDetails:
     )
     if behaviour in (Behaviour.ONCE, Behaviour.RECURRING):
         return details
-    return replace(details, due_date=None, due_time=None)
+    return replace(details, due_date=None, due_time=None, show_days_before=None)
 
 
 def needs_doing(task: Task, user: User, now: datetime) -> bool:
@@ -113,6 +115,7 @@ def create_task(uow: UnitOfWork, user: User, details: TaskDetails, *, now: datet
         behaviour=details.behaviour,
         status=TaskStatus.ACTIVE,
         target_interval=details.target_interval,
+        show_days_before=details.show_days_before,
         created_by=user.id,
         created_at=now,
         updated_at=now,
@@ -137,12 +140,18 @@ def edit_task(
         notes=details.notes,
         behaviour=details.behaviour,
         target_interval=details.target_interval,
+        show_days_before=details.show_days_before,
         updated_at=now,
     )
-    if replace(details, title=before.title, notes=before.notes) != before:
+    if _schedule_of(details) != _schedule_of(before):
         task = _scheduled(task, details, user, now)
     uow.tasks.update(task)
     return task
+
+
+def _schedule_of(details: TaskDetails) -> TaskDetails:
+    """Only the details that decide when the task is due."""
+    return replace(details, title="", notes=None, show_days_before=None)
 
 
 def _checked(details: TaskDetails, user: User, now: datetime) -> TaskDetails:
@@ -181,6 +190,11 @@ def _checked(details: TaskDetails, user: User, now: datetime) -> TaskDetails:
         raise InvalidTask("Only habits have a target interval.")
     if details.due_date and details.behaviour not in (Behaviour.ONCE, Behaviour.RECURRING):
         raise InvalidTask("Only one-off and recurring tasks can have a due date.")
+    if details.show_days_before is not None:
+        if not 1 <= details.show_days_before <= 365:
+            raise InvalidTask("Show it from 1 to 365 days before it's due.")
+        if not details.due_date:
+            raise InvalidTask("Choose a due date, so it can be shown before then.")
     return details
 
 
