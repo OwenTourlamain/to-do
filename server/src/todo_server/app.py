@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from todo_server.api import system_router
+from todo_server.api import system_router, tasks_router
 from todo_server.clock import utc_now
 from todo_server.config import Settings, load_settings
 from todo_server.db import Database
@@ -31,5 +31,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="todo-server", version=settings.version, lifespan=lifespan)
     app.state.settings = settings
     app.include_router(system_router)
+    app.include_router(tasks_router)
     mount_web(app, settings)
     return app

@@ -127,7 +127,9 @@ class TaskRepository:
         row = self._live_row(task_id)
         return _task(row) if row else None
 
-    def list(self, statuses: Iterable[TaskStatus] | None = None) -> list[Task]:
+    def list(
+        self, statuses: Iterable[TaskStatus] | None = None, *, created_by: UUID | None = None
+    ) -> list[Task]:
         """Live tasks, soonest due first; undated tasks last, oldest first."""
         query = (
             select(TaskRow)
@@ -137,6 +139,8 @@ class TaskRepository:
         )
         if statuses is not None:
             query = query.where(TaskRow.status.in_(list(statuses)))
+        if created_by is not None:
+            query = query.where(TaskRow.created_by == created_by)
         return [_task(r) for r in self._session.scalars(query).unique()]
 
     def update(self, task: Task) -> None:
