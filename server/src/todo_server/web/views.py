@@ -4,8 +4,8 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from todo_server.models import Due, Task
-from todo_server.scheduling import is_overdue
+from todo_server.models import Completion, CompletionKind, Due, Task, TriggerKind
+from todo_server.scheduling import Interval, is_overdue
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -15,13 +15,52 @@ class TaskView:
     task: Task
     due: str | None
     overdue: bool
+    later: bool  # not due until after today
+    repeats: str | None
 
 
 def view_task(task: Task, now: datetime, tz: ZoneInfo) -> TaskView:
+    today = now.astimezone(tz).date()
     return TaskView(
         task=task,
         due=describe_due(task.due, now, tz) if task.due else None,
         overdue=task.due is not None and is_overdue(task.due, now, tz),
+        later=task.due is not None and task.due.at.astimezone(tz).date() > today,
+        repeats=_describe_repeat(task),
+    )
+
+
+def _describe_repeat(task: Task) -> str | None:
+    for trigger in task.triggers:
+        if trigger.kind is TriggerKind.AFTER_COMPLETION:
+            interval = Interval.parse(trigger.config["interval"])
+            return f"repeats {describe_interval(interval)} after it's done"
+    return None
+
+
+def describe_interval(interval: Interval) -> str:
+    unit = str(interval.unit)
+    return f"{interval.count} {unit}" if interval.count != 1 else f"1 {unit.removesuffix('s')}"
+
+
+@dataclass(frozen=True, kw_only=True)
+class HistoryView:
+    """A line of a task's history."""
+
+    entry: Completion
+    what: str
+    when: str
+
+
+def view_history(entry: Completion, now: datetime, tz: ZoneInfo) -> HistoryView:
+    what = {
+        CompletionKind.DONE: "Done",
+        CompletionKind.SKIPPED: "Skipped",
+        CompletionKind.MISSED: "Missed",
+        CompletionKind.PROGRESS: "Progress",
+    }[entry.kind]
+    return HistoryView(
+        entry=entry, what=what, when=describe_due(Due(at=entry.at, all_day=False), now, tz)
     )
 
 

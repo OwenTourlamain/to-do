@@ -1,4 +1,4 @@
-"""One-off tasks: create, edit, list, complete, reopen and delete.
+"""Tasks: create, edit, list, complete, skip, undo, reopen and delete.
 
 For now a task belongs to the user who created it, and nobody else can see or
 change it. Audiences (shared tasks) will replace that rule here.
@@ -16,13 +16,14 @@ from todo_server.models import (
     Completion,
     CompletionKind,
     CompletionSource,
+    Due,
     Task,
     TaskStatus,
     Trigger,
     TriggerKind,
     User,
 )
-from todo_server.scheduling import due_on, local_parts
+from todo_server.scheduling import Interval, IntervalUnit, due_on, local_parts, next_due
 
 MAX_TITLE_LENGTH = 500
 MAX_NOTES_LENGTH = 20_000
@@ -42,14 +43,31 @@ class TaskDetails:
 
     title: str
     notes: str | None = None
-    due_date: date | None = None
+    behaviour: Behaviour = Behaviour.ONCE
+    due_date: date | None = None  # when it is next due, if it repeats
     due_time: time | None = None
+    repeat_after: str | None = None  # an interval such as P3D, counted from the last completion
 
 
 def details_of(task: Task, user: User) -> TaskDetails:
     """The details that describe `task` as it is now, as a starting point for editing it."""
     due_date, due_time = local_parts(task.due, user_timezone(user)) if task.due else (None, None)
-    return TaskDetails(title=task.title, notes=task.notes, due_date=due_date, due_time=due_time)
+    config = {trigger.kind: trigger.config for trigger in task.triggers}
+    return TaskDetails(
+        title=task.title,
+        notes=task.notes,
+        behaviour=task.behaviour,
+        due_date=due_date,
+        due_time=due_time,
+        repeat_after=config.get(TriggerKind.AFTER_COMPLETION, {}).get("interval"),
+    )
+
+
+def with_behaviour(details: TaskDetails, behaviour: Behaviour) -> TaskDetails:
+    """The same details for another kind of task, without the ones that no longer apply."""
+    if details.behaviour is behaviour:
+        return details
+    return replace(details, behaviour=behaviour, repeat_after=None)
 
 
 def user_timezone(user: User) -> ZoneInfo:
@@ -57,12 +75,12 @@ def user_timezone(user: User) -> ZoneInfo:
 
 
 def create_task(uow: UnitOfWork, user: User, details: TaskDetails, *, now: datetime) -> Task:
-    details = _checked(details)
+    details = _checked(details, user, now)
     task = Task(
         id=uuid7(),
         title=details.title,
         notes=details.notes,
-        behaviour=Behaviour.ONCE,
+        behaviour=details.behaviour,
         status=TaskStatus.ACTIVE,
         created_by=user.id,
         created_at=now,
@@ -79,17 +97,23 @@ def edit_task(
     """Replace the task's details. Saving them unchanged leaves the task as it was."""
     task = get_task(uow, user, task_id)
     before = details_of(task, user)
-    details = _checked(details)
+    details = _checked(details, user, now)
     if details == before:
         return task
-    task = replace(task, title=details.title, notes=details.notes, updated_at=now)
-    if (details.due_date, details.due_time) != (before.due_date, before.due_time):
+    task = replace(
+        task,
+        title=details.title,
+        notes=details.notes,
+        behaviour=details.behaviour,
+        updated_at=now,
+    )
+    if replace(details, title=before.title, notes=before.notes) != before:
         task = _scheduled(task, details, user)
     uow.tasks.update(task)
     return task
 
 
-def _checked(details: TaskDetails) -> TaskDetails:
+def _checked(details: TaskDetails, user: User, now: datetime) -> TaskDetails:
     """Tidy the details, or explain what is wrong with them."""
     title = " ".join(details.title.split())
     if not title:
@@ -102,9 +126,27 @@ def _checked(details: TaskDetails) -> TaskDetails:
         raise InvalidTask("Give the time without a timezone: it is in your own.")
     if details.due_date and not 2000 <= details.due_date.year <= 2999:
         raise InvalidTask("Choose a year between 2000 and 2999.")
-    return replace(
+    details = replace(
         details, title=title, notes=_checked_text(details.notes), due_time=_minute(details.due_time)
     )
+    match details.behaviour:
+        case Behaviour.ONCE:
+            if details.repeat_after:
+                raise InvalidTask("Only recurring tasks can repeat.")
+        case Behaviour.RECURRING:
+            _checked_interval(details.repeat_after)
+            if not details.due_date:
+                details = replace(details, due_date=now.astimezone(user_timezone(user)).date())
+        case _:
+            raise InvalidTask("That kind of task isn't supported yet.")
+    return details
+
+
+def _checked_interval(text: str | None) -> Interval:
+    try:
+        return Interval.parse(text or "")
+    except ValueError as error:
+        raise InvalidTask("Choose how often: a whole number from 1 to 999.") from error
 
 
 def _checked_text(text: str | None) -> str | None:
@@ -122,10 +164,18 @@ def _scheduled(task: Task, details: TaskDetails, user: User) -> Task:
     """The task with the trigger and due time that its details ask for."""
     if details.due_date is None:
         return replace(task, triggers=(), next_due=None, next_due_all_day=False)
-    config = {"date": details.due_date.isoformat()}
-    if details.due_time:
+    config: dict[str, str] = {}
+    if details.repeat_after:
+        kind = TriggerKind.AFTER_COMPLETION
+        config["interval"] = details.repeat_after
+        timed = Interval.parse(details.repeat_after).unit is not IntervalUnit.HOURS
+    else:
+        kind = TriggerKind.AT
+        config["date"] = details.due_date.isoformat()
+        timed = True
+    if details.due_time and timed:
         config["time"] = details.due_time.isoformat("minutes")
-    trigger = Trigger(id=uuid7(), kind=TriggerKind.AT, config=config, timezone=user.timezone)
+    trigger = Trigger(id=uuid7(), kind=kind, config=config, timezone=user.timezone)
     due = due_on(details.due_date, details.due_time, user_timezone(user))
     return replace(task, triggers=(trigger,), next_due=due.at, next_due_all_day=due.all_day)
 
@@ -149,24 +199,96 @@ def get_task(uow: UnitOfWork, user: User, task_id: UUID) -> Task:
 
 
 def complete_task(
-    uow: UnitOfWork, user: User, task_id: UUID, *, now: datetime, source: CompletionSource
+    uow: UnitOfWork,
+    user: User,
+    task_id: UUID,
+    *,
+    now: datetime,
+    source: CompletionSource,
+    note: str | None = None,
 ) -> Task:
-    """Mark a task done and log who did it. Does nothing if it is already done."""
+    """Log that a task was done. A recurring task moves on to its next due time; others close.
+
+    Does nothing if the task is already closed.
+    """
+    return _finish(uow, user, task_id, CompletionKind.DONE, now=now, source=source, note=note)
+
+
+def skip_task(
+    uow: UnitOfWork,
+    user: User,
+    task_id: UUID,
+    *,
+    now: datetime,
+    source: CompletionSource,
+    note: str | None = None,
+) -> Task:
+    """Move a recurring task on to its next due time without doing it."""
+    if get_task(uow, user, task_id).behaviour is not Behaviour.RECURRING:
+        raise InvalidTask("Only recurring tasks can be skipped.")
+    return _finish(uow, user, task_id, CompletionKind.SKIPPED, now=now, source=source, note=note)
+
+
+def _finish(
+    uow: UnitOfWork,
+    user: User,
+    task_id: UUID,
+    kind: CompletionKind,
+    *,
+    now: datetime,
+    source: CompletionSource,
+    note: str | None,
+) -> Task:
     task = get_task(uow, user, task_id)
     if task.status is TaskStatus.DONE:
         return task
-    task = replace(task, status=TaskStatus.DONE, updated_at=now)
-    uow.tasks.update(task)
-    uow.completions.add(
-        Completion(
-            id=uuid7(),
-            task_id=task.id,
-            user_id=user.id,
-            kind=CompletionKind.DONE,
-            source=source,
-            at=now,
-        )
+    entry = Completion(
+        id=uuid7(),
+        task_id=task.id,
+        user_id=user.id,
+        kind=kind,
+        source=source,
+        at=now,
+        note=_checked_text(note),
+        due=task.due,
     )
+    if task.behaviour is Behaviour.RECURRING:
+        task = _with_due(task, next_due(task.triggers, done_at=now), now)
+    else:
+        task = replace(task, status=TaskStatus.DONE, updated_at=now)
+    uow.tasks.update(task)
+    uow.completions.add(entry)
+    return task
+
+
+def _with_due(task: Task, due: Due | None, now: datetime) -> Task:
+    return replace(
+        task,
+        next_due=due.at if due else None,
+        next_due_all_day=due.all_day if due else False,
+        updated_at=now,
+    )
+
+
+def list_history(uow: UnitOfWork, user: User, task_id: UUID) -> list[Completion]:
+    """Everything done to a task, newest first."""
+    return uow.completions.list_for_task(get_task(uow, user, task_id).id)
+
+
+def undo_completion(
+    uow: UnitOfWork, user: User, task_id: UUID, completion_id: UUID, *, now: datetime
+) -> Task:
+    """Take back the latest history entry, and put the task back to how it was before it."""
+    task = get_task(uow, user, task_id)
+    latest = uow.completions.list_for_task(task.id, limit=1)
+    if not latest or latest[0].id != completion_id:
+        raise InvalidTask("Only the latest entry can be undone.")
+    uow.completions.undo(completion_id, at=now)
+    if task.behaviour is Behaviour.RECURRING and latest[0].due:
+        task = _with_due(task, latest[0].due, now)
+    else:
+        task = replace(task, status=TaskStatus.ACTIVE, updated_at=now)
+    uow.tasks.update(task)
     return task
 
 

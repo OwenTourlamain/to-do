@@ -3,25 +3,46 @@
 from collections.abc import Mapping
 from datetime import date, time
 
+from todo_server.models import Behaviour
+from todo_server.scheduling import Interval, IntervalUnit
 from todo_server.services.tasks import InvalidTask, TaskDetails
 
 
 def read_task_form(form: Mapping[str, str]) -> TaskDetails:
+    """Fields that the chosen kind of task doesn't use are hidden on the form, so ignore them."""
+    try:
+        behaviour = Behaviour(form.get("behaviour", Behaviour.ONCE))
+    except ValueError as error:
+        raise InvalidTask("Choose a kind of task.") from error
     return TaskDetails(
         title=form.get("title", ""),
         notes=form.get("notes"),
+        behaviour=behaviour,
         due_date=_parse(date, form.get("due_date"), "Enter the date as year-month-day."),
         due_time=_parse(time, form.get("due_time"), "Enter the time as hours:minutes."),
+        repeat_after=_interval(form, "repeat") if behaviour is Behaviour.RECURRING else None,
     )
 
 
 def fill_task_form(details: TaskDetails) -> dict[str, str]:
+    repeat = Interval.parse(details.repeat_after or "P1W")
     return {
         "title": details.title,
         "notes": details.notes or "",
+        "behaviour": details.behaviour,
         "due_date": details.due_date.isoformat() if details.due_date else "",
         "due_time": details.due_time.isoformat("minutes") if details.due_time else "",
+        "repeat_count": str(repeat.count),
+        "repeat_unit": repeat.unit,
     }
+
+
+def _interval(form: Mapping[str, str], prefix: str) -> str:
+    try:
+        count = int(form.get(f"{prefix}_count", ""))
+        return str(Interval(count, IntervalUnit(form.get(f"{prefix}_unit", ""))))
+    except ValueError as error:
+        raise InvalidTask("Choose how often: a whole number from 1 to 999.") from error
 
 
 def _parse[T: (date, time)](kind: type[T], text: str | None, problem: str) -> T | None:

@@ -107,7 +107,7 @@ class TaskStateRow(Base):
 
 
 class CompletionRow(Base):
-    """Append-only log of everything done to a task."""
+    """Append-only log of everything done to a task. Undoing marks an entry; it stays."""
 
     __tablename__ = "completions"
 
@@ -118,6 +118,9 @@ class CompletionRow(Base):
     source: Mapped[CompletionSource] = mapped_column(str_enum(CompletionSource, "source"))
     at: Mapped[datetime]
     note: Mapped[str | None] = mapped_column(Text)
+    due_at: Mapped[datetime | None]
+    due_all_day: Mapped[bool] = mapped_column(server_default=false())
+    undone_at: Mapped[datetime | None]
 
     task: Mapped[TaskRow] = relationship(lazy="raise")
     user: Mapped[UserRow] = relationship(lazy="raise")

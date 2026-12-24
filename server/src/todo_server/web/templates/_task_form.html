@@ -3,9 +3,29 @@
 <label for="title">Title</label>
 <input id="title" name="title" value="{{ values.title }}" maxlength="500" pattern=".*\S.*" title="Enter a title" autocomplete="off" required>
 
+<fieldset class="kinds">
+  <legend>Kind</legend>
+  {% for value, name in [("once", "One-off"), ("recurring", "Repeating")] %}
+  <label><input type="radio" name="behaviour" value="{{ value }}"{% if values.behaviour == value %} checked{% endif %}> {{ name }}</label>
+  {% endfor %}
+</fieldset>
+
+<div class="repeat-fields for-recurring">
+  <label for="repeat-count">Repeats</label>
+  <div>
+    <input id="repeat-count" type="number" name="repeat_count" value="{{ values.repeat_count }}" min="1" max="999">
+    <select name="repeat_unit" aria-label="Unit">
+      {% for unit in ["hours", "days", "weeks", "months", "years"] %}
+      <option{% if values.repeat_unit == unit %} selected{% endif %}>{{ unit }}</option>
+      {% endfor %}
+    </select>
+    after it&rsquo;s done
+  </div>
+</div>
+
 <div class="due-fields">
   <div>
-    <label for="due-date">Due date</label>
+    <label for="due-date"><span class="for-recurring">Next due</span><span class="for-once">Due date</span></label>
     <input id="due-date" type="date" name="due_date" value="{{ values.due_date }}">
   </div>
   <div>

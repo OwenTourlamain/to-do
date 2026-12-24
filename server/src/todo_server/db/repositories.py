@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from todo_server.db.errors import NotFoundError
 from todo_server.db.tables import CompletionRow, TaskRow, TaskStateRow, TriggerRow, UserRow
-from todo_server.models import Completion, Task, TaskStatus, Trigger, User
+from todo_server.models import Completion, Due, Task, TaskStatus, Trigger, User
 
 # --- mapping -----------------------------------------------------------------
 
@@ -58,6 +58,7 @@ def _completion(row: CompletionRow) -> Completion:
         source=row.source,
         at=row.at,
         note=row.note,
+        due=Due(at=row.due_at, all_day=row.due_all_day) if row.due_at else None,
     )
 
 
@@ -217,14 +218,23 @@ class CompletionRepository:
                 source=completion.source,
                 at=completion.at,
                 note=completion.note,
+                due_at=completion.due.at if completion.due else None,
+                due_all_day=completion.due.all_day if completion.due else False,
             )
         )
+
+    def undo(self, completion_id: UUID, at: datetime) -> None:
+        """Hide an entry from reads. The row stays, marked with when it was undone."""
+        row = self._session.get(CompletionRow, completion_id)
+        if row is None or row.undone_at is not None:
+            raise NotFoundError(f"completion {completion_id}")
+        row.undone_at = at
 
     def list_for_task(self, task_id: UUID, limit: int | None = None) -> list[Completion]:
         """Newest first."""
         query = (
             select(CompletionRow)
-            .where(CompletionRow.task_id == task_id)
+            .where(CompletionRow.task_id == task_id, CompletionRow.undone_at.is_(None))
             .order_by(CompletionRow.at.desc(), CompletionRow.id.desc())
             .limit(limit)
         )

@@ -8,8 +8,9 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from todo_server.models import Due
-from todo_server.scheduling import due_on, is_overdue, local_parts
+from todo_server.ids import uuid7
+from todo_server.models import Due, Trigger, TriggerKind
+from todo_server.scheduling import Interval, due_on, is_overdue, local_parts, next_due
 
 CASES = json.loads((Path(__file__).parent / "fixtures" / "scheduling.json").read_text("utf-8"))
 
@@ -30,3 +31,30 @@ def test_due_and_overdue(case: dict[str, Any]) -> None:
     assert due == Due(at=datetime.fromisoformat(case["due_at"]), all_day=at is None)
     assert local_parts(due, tz) == (day, at)
     assert is_overdue(due, datetime.fromisoformat(case["now"]), tz) is case["overdue"]
+
+
+@cases("after_completion")
+def test_next_due_after_completion(case: dict[str, Any]) -> None:
+    config = {"interval": case["interval"]} | ({"time": case["time"]} if case["time"] else {})
+    trigger = Trigger(
+        id=uuid7(),
+        kind=TriggerKind.AFTER_COMPLETION,
+        config=config,
+        timezone=case["timezone"],
+    )
+    due = next_due((trigger,), done_at=datetime.fromisoformat(case["done_at"]))
+    all_day = case["time"] is None and "T" not in case["interval"]
+    assert due == Due(at=datetime.fromisoformat(case["due_at"]), all_day=all_day)
+
+
+@pytest.mark.parametrize("text", ["P1D", "P2W", "P12M", "P1Y", "PT6H"])
+def test_intervals_round_trip(text: str) -> None:
+    assert str(Interval.parse(text)) == text
+
+
+@pytest.mark.parametrize(
+    "text", ["", "P", "P0D", "P1000D", "P1M2D", "PT5M", "P-1D", "3 days", "P1H"]
+)
+def test_bad_intervals(text: str) -> None:
+    with pytest.raises(ValueError, match="interval"):
+        Interval.parse(text)

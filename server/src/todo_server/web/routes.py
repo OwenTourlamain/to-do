@@ -10,11 +10,11 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from todo_server.clock import utc_now
 from todo_server.identity import CurrentUser, remember_user
-from todo_server.models import CompletionSource, TaskStatus, User
+from todo_server.models import Behaviour, CompletionSource, Task, TaskStatus, User
 from todo_server.services import tasks as task_service
 from todo_server.services.users import InvalidUserName, add_user
 from todo_server.web.forms import fill_task_form, read_task_form
-from todo_server.web.views import view_task
+from todo_server.web.views import view_history, view_task
 
 router = APIRouter(include_in_schema=False)
 
@@ -50,12 +50,14 @@ def _tasks_page(
         done_tasks = task_service.list_tasks(uow, user, TaskStatus.DONE)
     context.setdefault("add_task", {})
     now, tz = utc_now(), task_service.user_timezone(user)
+    open_views = [view_task(task, now, tz) for task in open_tasks]
     return _page(
         request,
         "tasks.html",
         user,
         status_code=status_code,
-        open_tasks=[view_task(task, now, tz) for task in open_tasks],
+        open_tasks=[view for view in open_views if not view.later],
+        later_tasks=[view for view in open_views if view.later],
         done_tasks=[view_task(task, now, tz) for task in done_tasks],
         **context,
     )
@@ -68,10 +70,21 @@ def _task_page(
     try:
         with request.app.state.db.unit_of_work() as uow:
             task = task_service.get_task(uow, user, task_id)
+            history = task_service.list_history(uow, user, task_id)
     except task_service.TaskNotFound:
         return RedirectResponse("/", status_code=303)
     context.setdefault("values", fill_task_form(task_service.details_of(task, user)))
-    return _page(request, "task.html", user, status_code=status_code, task=task, **context)
+    now, tz = utc_now(), task_service.user_timezone(user)
+    return _page(
+        request,
+        "task.html",
+        user,
+        status_code=status_code,
+        task=task,
+        view=view_task(task, now, tz),
+        history=[view_history(entry, now, tz) for entry in history],
+        **context,
+    )
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -133,24 +146,65 @@ def edit_task(
     return RedirectResponse("/", status_code=303)
 
 
-@router.post("/tasks/{task_id}/{action}")
+@router.post("/tasks/{task_id}/{action}", response_model=None)
 def act_on_task(
     request: Request,
+    form: Form,
     user: CurrentUser,
     task_id: UUID,
-    action: Literal["complete", "reopen", "delete"],
-) -> RedirectResponse:
-    now = utc_now()
-    # A task that has gone (say, deleted in another tab) needs no error: the fresh list shows it.
-    with suppress(task_service.TaskNotFound), request.app.state.db.unit_of_work() as uow:
-        match action:
-            case "complete":
-                task_service.complete_task(uow, user, task_id, now=now, source=CompletionSource.WEB)
-            case "reopen":
-                task_service.reopen_task(uow, user, task_id, now=now)
-            case "delete":
-                task_service.delete_task(uow, user, task_id, now=now)
+    action: Literal["complete", "skip", "reopen", "delete"],
+) -> HTMLResponse | RedirectResponse:
+    now, note = utc_now(), form.get("note")
+    try:
+        # A task that has gone (say, deleted in another tab) needs no error: the fresh list
+        # shows it.
+        with suppress(task_service.TaskNotFound), request.app.state.db.unit_of_work() as uow:
+            if action in ("complete", "skip") and _already_moved_on(
+                task_service.get_task(uow, user, task_id), form
+            ):
+                return RedirectResponse("/", status_code=303)
+            match action:
+                case "complete":
+                    task_service.complete_task(
+                        uow, user, task_id, now=now, source=CompletionSource.WEB, note=note
+                    )
+                case "skip":
+                    task_service.skip_task(
+                        uow, user, task_id, now=now, source=CompletionSource.WEB, note=note
+                    )
+                case "reopen":
+                    task_service.reopen_task(uow, user, task_id, now=now)
+                case "delete":
+                    task_service.delete_task(uow, user, task_id, now=now)
+    except task_service.InvalidTask as error:
+        return _task_page(request, user, task_id, status_code=422, error=str(error))
     return RedirectResponse("/", status_code=303)
+
+
+def _already_moved_on(task: Task, form: Form) -> bool:
+    """Was this button for an earlier turn of a recurring task?
+
+    Pages send the due time they were showing, so that a double click, or a page
+    left open since yesterday, can't tick off the next turn as well.
+    """
+    return (
+        task.behaviour is Behaviour.RECURRING
+        and "due" in form
+        and form["due"] != str(task.next_due or "")
+    )
+
+
+@router.post("/tasks/{task_id}/completions/{completion_id}/undo", response_model=None)
+def undo_completion(
+    request: Request, user: CurrentUser, task_id: UUID, completion_id: UUID
+) -> HTMLResponse | RedirectResponse:
+    # An entry that is no longer the latest needs no error either: the fresh page shows why.
+    with (
+        suppress(task_service.TaskNotFound, task_service.InvalidTask),
+        request.app.state.db.unit_of_work() as uow,
+    ):
+        task_service.undo_completion(uow, user, task_id, completion_id, now=utc_now())
+    return RedirectResponse(f"/tasks/{task_id}", status_code=303)
 
 
 @router.post("/users/current")

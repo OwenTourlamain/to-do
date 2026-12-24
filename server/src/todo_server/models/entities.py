@@ -77,3 +77,4 @@ class Completion:
     source: CompletionSource
     at: datetime
     note: str | None = None
+    due: Due | None = None  # the due time this was for

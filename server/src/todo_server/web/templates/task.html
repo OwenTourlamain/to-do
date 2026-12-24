@@ -4,10 +4,48 @@
   <p><a href="/">&larr; All tasks</a></p>
   <h1>{{ task.title }}</h1>
   <main>
+    {% if task.status == "done" %}
+    <form class="actions" method="post" action="/tasks/{{ task.id }}/reopen">
+      <p>This task is done.</p>
+      <button>Reopen</button>
+    </form>
+    {% else %}
+    {% if view.due or view.repeats %}
+    <p class="summary{% if view.overdue %} due--overdue{% endif %}">{% if view.overdue %}Overdue: {% endif %}{{ [view.due, view.repeats] | select | join(", ") }}</p>
+    {% endif %}
+    <form class="actions" method="post" action="/tasks/{{ task.id }}/complete">
+      <input type="hidden" name="due" value="{{ task.next_due or '' }}">
+      <input name="note" aria-label="Note (optional)" placeholder="Note (optional)" maxlength="20000" autocomplete="off">
+      <button>Done</button>
+      {% if task.behaviour == "recurring" %}<button formaction="/tasks/{{ task.id }}/skip">Skip this time</button>{% endif %}
+    </form>
+    {% endif %}
+
+    <h2>Details</h2>
     <form class="task-form" method="post" action="/tasks/{{ task.id }}">
       {% include "_task_form.html" %}
       <button>Save</button>
     </form>
+
+    {% if history %}
+    <h2>History</h2>
+    <ol class="history">
+      {% for line in history %}
+      <li>
+        <div>
+          <strong>{{ line.what }}</strong> <span class="when">{{ line.when }}</span>
+          {% if line.entry.note %}<p>{{ line.entry.note }}</p>{% endif %}
+        </div>
+        {% if loop.first and task.status != "done" and task.behaviour != "once" %}
+        <form method="post" action="/tasks/{{ task.id }}/completions/{{ line.entry.id }}/undo">
+          <button>Undo</button>
+        </form>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+    {% endif %}
+
     <form class="delete-task" method="post" action="/tasks/{{ task.id }}/delete" onsubmit="return confirm('Delete this task?')">
       <button class="danger">Delete task</button>
     </form>

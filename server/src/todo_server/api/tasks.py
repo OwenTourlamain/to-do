@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import date, datetime, time
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
@@ -11,7 +12,15 @@ from pydantic import BaseModel, ConfigDict
 
 from todo_server.clock import utc_now
 from todo_server.identity import CurrentUser
-from todo_server.models import Behaviour, CompletionSource, Task, TaskStatus
+from todo_server.models import (
+    Behaviour,
+    Completion,
+    CompletionKind,
+    CompletionSource,
+    Task,
+    TaskStatus,
+    TriggerKind,
+)
 from todo_server.services import tasks as service
 
 router = APIRouter(prefix="/api/v1/tasks", tags=["tasks"])
@@ -22,8 +31,10 @@ class TaskCreate(BaseModel):
 
     title: str
     notes: str | None = None
+    behaviour: Behaviour = Behaviour.ONCE
     due_date: date | None = None
     due_time: time | None = None
+    repeat_after: str | None = None
 
 
 class TaskEdit(BaseModel):
@@ -33,8 +44,18 @@ class TaskEdit(BaseModel):
 
     title: str = ""
     notes: str | None = None
+    behaviour: Behaviour = Behaviour.ONCE
     due_date: date | None = None
     due_time: time | None = None
+    repeat_after: str | None = None
+
+
+class TriggerOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    kind: TriggerKind
+    config: dict[str, Any]
+    timezone: str | None
 
 
 class TaskOut(BaseModel):
@@ -47,9 +68,27 @@ class TaskOut(BaseModel):
     status: TaskStatus
     next_due: datetime | None
     next_due_all_day: bool
+    triggers: list[TriggerOut]
     created_by: UUID
     created_at: datetime
     updated_at: datetime
+
+
+class CompletionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    note: str | None = None
+
+
+class CompletionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    user_id: UUID
+    kind: CompletionKind
+    source: CompletionSource
+    at: datetime
+    note: str | None
 
 
 def _details(body: TaskCreate) -> service.TaskDetails:
@@ -91,13 +130,44 @@ def edit_task(request: Request, user: CurrentUser, task_id: UUID, body: TaskEdit
         changes.setdefault("due_time", None)
     with _http_errors(), request.app.state.db.unit_of_work() as uow:
         current = service.details_of(service.get_task(uow, user, task_id), user)
+        current = service.with_behaviour(current, changes.get("behaviour", current.behaviour))
         return service.edit_task(uow, user, task_id, replace(current, **changes), now=utc_now())
 
 
 @router.post("/{task_id}/complete", response_model=TaskOut)
-def complete_task(request: Request, user: CurrentUser, task_id: UUID) -> Task:
+def complete_task(
+    request: Request, user: CurrentUser, task_id: UUID, body: CompletionIn | None = None
+) -> Task:
+    note = body.note if body else None
     with _http_errors(), request.app.state.db.unit_of_work() as uow:
-        return service.complete_task(uow, user, task_id, now=utc_now(), source=CompletionSource.API)
+        return service.complete_task(
+            uow, user, task_id, now=utc_now(), source=CompletionSource.API, note=note
+        )
+
+
+@router.post("/{task_id}/skip", response_model=TaskOut)
+def skip_task(
+    request: Request, user: CurrentUser, task_id: UUID, body: CompletionIn | None = None
+) -> Task:
+    note = body.note if body else None
+    with _http_errors(), request.app.state.db.unit_of_work() as uow:
+        return service.skip_task(
+            uow, user, task_id, now=utc_now(), source=CompletionSource.API, note=note
+        )
+
+
+@router.get("/{task_id}/completions", response_model=list[CompletionOut])
+def list_completions(request: Request, user: CurrentUser, task_id: UUID) -> list[Completion]:
+    with _http_errors(), request.app.state.db.unit_of_work() as uow:
+        return service.list_history(uow, user, task_id)
+
+
+@router.post("/{task_id}/completions/{completion_id}/undo", response_model=TaskOut)
+def undo_completion(
+    request: Request, user: CurrentUser, task_id: UUID, completion_id: UUID
+) -> Task:
+    with _http_errors(), request.app.state.db.unit_of_work() as uow:
+        return service.undo_completion(uow, user, task_id, completion_id, now=utc_now())
 
 
 @router.post("/{task_id}/reopen", response_model=TaskOut)

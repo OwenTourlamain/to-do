@@ -6,5 +6,15 @@
     {"name": "timed is overdue as soon as it passes", "timezone": "Europe/London", "date": "2026-07-01", "time": "09:00", "due_at": "2026-07-01T08:00:00Z", "now": "2026-07-01T08:01:00Z", "overdue": true},
     {"name": "timed in winter time", "timezone": "Europe/London", "date": "2026-12-25", "time": "09:00", "due_at": "2026-12-25T09:00:00Z", "now": "2026-12-25T08:59:00Z", "overdue": false},
     {"name": "another timezone", "timezone": "America/New_York", "date": "2026-12-25", "time": null, "due_at": "2026-12-25T05:00:00Z", "now": "2026-12-26T04:59:00Z", "overdue": false}
+  ],
+  "after_completion": [
+    {"name": "days run from the local day it was done", "timezone": "Europe/London", "interval": "P3D", "time": null, "done_at": "2026-06-30T23:30:00Z", "due_at": "2026-07-03T23:00:00Z"},
+    {"name": "late in the day still counts as that day", "timezone": "Europe/London", "interval": "P1D", "time": null, "done_at": "2026-12-24T23:59:00Z", "due_at": "2026-12-25T00:00:00Z"},
+    {"name": "at a time of day, across the clocks going forward", "timezone": "Europe/London", "interval": "P1W", "time": "09:00", "done_at": "2027-03-25T20:00:00Z", "due_at": "2027-04-01T08:00:00Z"},
+    {"name": "months stop at the end of a short month", "timezone": "Europe/London", "interval": "P1M", "time": null, "done_at": "2027-01-31T12:00:00Z", "due_at": "2027-02-28T00:00:00Z"},
+    {"name": "months cross the year end", "timezone": "Europe/London", "interval": "P2M", "time": null, "done_at": "2026-12-24T12:00:00Z", "due_at": "2027-02-24T00:00:00Z"},
+    {"name": "years from a leap day", "timezone": "Europe/London", "interval": "P1Y", "time": null, "done_at": "2028-02-29T12:00:00Z", "due_at": "2029-02-28T00:00:00Z"},
+    {"name": "hours count from the moment, to the minute", "timezone": "Europe/London", "interval": "PT6H", "time": null, "done_at": "2026-12-24T20:15:42Z", "due_at": "2026-12-25T02:15:00Z"},
+    {"name": "hours are real hours when the clocks change", "timezone": "Europe/London", "interval": "PT24H", "time": null, "done_at": "2027-03-27T12:00:00Z", "due_at": "2027-03-28T12:00:00Z"}
   ]
 }

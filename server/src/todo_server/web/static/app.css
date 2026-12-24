@@ -83,6 +83,31 @@ footer {
 .task-form > button { margin-top: 1rem; padding: 0.5rem 1rem; }
 .due-fields { display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
 .due-fields > div { display: grid; gap: 0.4rem; }
+.kinds { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin: 0.6rem 0 0; padding: 0; border: 0; }
+.kinds legend { padding: 0; font-weight: 600; }
+.kinds label { margin: 0; font-weight: 400; }
+.repeat-fields { display: grid; gap: 0.4rem; }
+.repeat-fields input[type="number"] { width: 4.5rem; }
+/* Only show the fields that the chosen kind of task uses. */
+.task-form:not(:has([value="once"]:checked)) .for-once,
+.task-form:not(:has([value="recurring"]:checked)) .for-recurring { display: none; }
+
+h2 { margin: 2rem 0 0.5rem; font-size: 1.15rem; }
+.summary { margin: 0; color: #666; }
+.summary.due--overdue { color: #b91c1c; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 1rem 0; }
+.actions input,
+.actions textarea,
+.actions button { font: inherit; padding: 0.5rem; }
+.actions input:not([type="hidden"]) { flex: 1 1 10rem; min-width: 0; }
+.actions p { margin: 0; }
+
+.history { list-style: none; margin: 0; padding: 0; }
+.history li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.5rem 0; border-bottom: 1px solid #ddd; }
+.history li > div { min-width: 0; overflow-wrap: anywhere; }
+.history p { margin: 0.25rem 0 0; white-space: pre-line; }
+.history .when { color: #666; font-size: 0.9rem; }
+
 .delete-task { margin-top: 2rem; }
 .danger { border: 1px solid currentcolor; border-radius: 0.25rem; background: none; color: #b91c1c; cursor: pointer; }
 
