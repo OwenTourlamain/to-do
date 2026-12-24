@@ -72,7 +72,7 @@ def test_clearing_the_date_or_changing_kind_drops_it(client: TestClient) -> None
 
 
 def test_the_form(client: TestClient) -> None:
-    form = {"title": "Pay bills", "due_date": _day(3), "show_days_before": "5"}
+    form = {"title": "Pay bills", "when": _day(3), "show_days_before": "5"}
     client.post("/tasks/new", data=form)
     [task] = client.get(TASKS).json()
     assert task["show_days_before"] == 5

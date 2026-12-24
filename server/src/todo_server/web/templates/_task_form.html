@@ -1,4 +1,5 @@
 {#- The fields that describe a task, shared by the new and edit pages. `values` holds their text. -#}
+{%- from "_icons.html" import icon %}
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 <label for="title">Title</label>
 <input id="title" name="title" value="{{ values.title }}" maxlength="500" pattern=".*\S.*" title="Enter a title" autocomplete="off" required>
@@ -58,13 +59,16 @@
 </div>
 
 <div class="due-fields for-dated">
-  <div>
-    <label for="due-date"><span class="for-recurring">Next due</span><span class="for-once">Due date</span></label>
-    <input id="due-date" type="date" name="due_date" value="{{ values.due_date }}">
-  </div>
-  <div>
-    <label for="due-time">Time (optional)</label>
-    <input id="due-time" type="time" name="due_time" value="{{ values.due_time }}">
+  <div class="when-field">
+    <label for="when"><span class="for-recurring">Next due</span><span class="for-once">Due (optional)</span></label>
+    <div>
+      <input id="when" name="when" value="{{ values.when }}" placeholder="tomorrow 4pm" maxlength="100" autocomplete="off" autocapitalize="none" aria-describedby="when-means"
+             hx-get="/tasks/when" hx-trigger="input changed delay:300ms, picked" hx-target="#when-means" hx-sync="this:replace">
+      {#- A date picker under a calendar icon. It fills in the text, and keeps a time already there. #}
+      <span class="calendar">{{ icon("calendar") }}<input type="date" aria-label="Pick a date"
+        onchange="if (this.value) { const when = document.getElementById('when'); const time = when.value.match(/\d{1,2}([:.]\d\d)? ?[ap]m|\d{1,2}:\d\d|noon/i); when.value = this.value + (time ? ' ' + time[0] : ''); when.dispatchEvent(new Event('picked')); }"></span>
+    </div>
+    <output id="when-means" for="when"></output>
   </div>
   <div>
     <label for="show-days-before">Show early (optional)</label>

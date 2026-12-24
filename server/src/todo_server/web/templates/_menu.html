@@ -2,6 +2,7 @@
 {%- set path = request.url.path -%}
 {%- if path == "/projects" or (task or values or {}).behaviour == "someday" %}{% set at = "projects" -%}
 {%- elif path == "/settings" or path == "/users" %}{% set at = "settings" -%}
+{%- elif path == "/timeline" %}{% set at = "timeline" -%}
 {%- elif path == "/tasks/new" %}{% set at = "new" -%}
 {%- else %}{% set at = "tasks" %}{% endif -%}
 <button type="button" class="menu-button" popovertarget="menu">{{ icon("menu") }} Menu</button>
@@ -9,6 +10,7 @@
   <button type="button" class="menu-button" popovertarget="menu" popovertargetaction="hide">{{ icon("close") }} Close</button>
   <a class="primary" href="/tasks/new{% if at == "projects" %}?kind=someday{% endif %}">New {{ "project" if at == "projects" else "task" }}</a>
   <a href="/"{% if at == "tasks" %} aria-current="page"{% endif %}>To do</a>
+  <a href="/timeline"{% if at == "timeline" %} aria-current="page"{% endif %}>Timeline</a>
   <a href="/projects"{% if at == "projects" %} aria-current="page"{% endif %}>Projects</a>
   <a href="/settings"{% if at == "settings" %} aria-current="page"{% endif %}>Settings</a>
   {#- Pick who you are in this browser. No passwords: this is not a login. #}

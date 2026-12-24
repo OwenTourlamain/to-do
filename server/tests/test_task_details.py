@@ -88,26 +88,26 @@ def test_only_your_own_tasks_can_be_edited(client: TestClient) -> None:
 
 
 def test_add_and_edit_through_the_pages(client: TestClient) -> None:
-    form = {"title": "Bins", "notes": "a <b>\nc", "due_date": "2020-01-02", "due_time": "07:30"}
+    form = {"title": "Bins", "notes": "a <b>\nc", "when": "2 Jan 2020 7.30am"}
     html = client.post("/tasks/new", data=form).text
     assert "Thu 2 Jan 2020, 07:30" in html
     [task] = client.get(TASKS).json()
 
     html = client.get(f"/tasks/{task['id']}").text
-    assert 'value="2020-01-02"' in html and 'value="07:30"' in html
+    assert 'name="when" value="Thu 2 Jan 2020, 07:30"' in html
     assert "a &lt;b&gt;\nc</textarea>" in html
 
-    client.post(f"/tasks/{task['id']}", data=form | {"title": "Black bins", "due_time": ""})
+    client.post(f"/tasks/{task['id']}", data=form | {"title": "Black bins", "when": "2 Jan 2020"})
     [task] = client.get(TASKS).json()
     assert (task["title"], task["next_due_all_day"]) == ("Black bins", True)
 
 
 def test_quick_add_takes_a_date(client: TestClient) -> None:
-    client.post("/tasks/new", data={"title": "Bins", "due_date": "2026-07-01"})
+    client.post("/tasks/new", data={"title": "Bins", "when": "2026-07-01"})
     assert client.get(TASKS).json()[0]["next_due"] == "2026-06-30T23:00:00Z"
 
 
-@pytest.mark.parametrize("bad", [{"due_date": "soon"}, {"due_time": "09:00"}, {"title": " "}])
+@pytest.mark.parametrize("bad", [{"when": "soon"}, {"when": "30 Feb"}, {"title": " "}])
 def test_rejected_form_is_explained_and_kept(client: TestClient, bad: dict[str, str]) -> None:
     task = _create(client)
     form = {"title": "Kept", "notes": "Kept too"} | bad

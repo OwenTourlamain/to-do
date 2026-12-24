@@ -2,7 +2,7 @@
 
 from collections import Counter
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -10,6 +10,8 @@ from todo_server.models import Behaviour, Completion, CompletionKind, Due, Task,
 from todo_server.scheduling import (
     Interval,
     IntervalUnit,
+    due_after,
+    due_on,
     is_overdue,
     next_due,
     split_rule_time,
@@ -201,6 +203,52 @@ def next_days(tasks: Iterable[Task], now: datetime, tz: ZoneInfo) -> list[DayVie
     today = now.astimezone(tz).date()
     days = [today + timedelta(days=ahead) for ahead in range(1, 8)]
     return [DayView(day=day, name=f"{day:%a}", tasks=busy[day]) for day in days]
+
+
+@dataclass(frozen=True, kw_only=True)
+class Stop:
+    """A day on the timeline, or everything that is late."""
+
+    name: str
+    views: list[TaskView]
+    late: bool = False
+
+
+def lay_out_timeline(views: Iterable[TaskView], now: datetime, tz: ZoneInfo) -> list[Stop]:
+    """Late tasks, then day by day: whole-day ones first, then by time.
+
+    A routine goes on the day it comes round again, or today if that has passed. Tasks
+    with no day at all are left out.
+    """
+    today = now.astimezone(tz).date()
+    late: list[TaskView] = []
+    days: dict[date, list[tuple[Due, TaskView]]] = {}
+    for view in views:
+        due = view.task.due or _next_time(view, now, tz)
+        if due is None:
+            continue
+        if view.overdue:
+            late.append(view)
+            continue
+        local = due.at.astimezone(tz)
+        if not view.stale:  # one that is says how long it has been
+            view = replace(view, label=None if due.all_day else f"{local:%H:%M}")
+        days.setdefault(local.date(), []).append((due, view))
+    late.sort(key=lambda view: view.task.due.at)
+    stops = [Stop(name="Late", views=late, late=True)] if late else []
+    for day, found in sorted(days.items()):
+        found.sort(key=lambda pair: (not pair[0].all_day, pair[0].at))
+        stops.append(Stop(name=describe_day(day, today), views=[view for _, view in found]))
+    return stops
+
+
+def _next_time(view: TaskView, now: datetime, tz: ZoneInfo) -> Due | None:
+    task = view.task
+    if task.target_interval is None:
+        return None
+    if view.stale or task.last_done_at is None:
+        return due_on(now.astimezone(tz).date(), None, tz)
+    return due_after(Interval.parse(task.target_interval), task.last_done_at, None, tz)
 
 
 def describe_due(due: Due, now: datetime, tz: ZoneInfo) -> str:

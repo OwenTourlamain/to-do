@@ -120,7 +120,7 @@ def test_pages(client: TestClient) -> None:
         "behaviour": "recurring",
         "repeat_count": "3",
         "repeat_unit": "days",
-        "due_date": "2020-01-02",
+        "when": "2020-01-02",
     }
     html = client.post("/tasks/new", data=form).text
     assert " days late</span>" in html and "3 days after last done" in html

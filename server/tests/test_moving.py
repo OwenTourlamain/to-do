@@ -133,7 +133,7 @@ def test_bad_combinations_are_rejected(client: TestClient, body: dict[str, Any])
 
 
 def test_the_form_sets_and_clears_them(client: TestClient) -> None:
-    form = {"title": "Tax", "due_date": str(_day(0))}
+    form = {"title": "Tax", "when": str(_day(0))}
     client.post("/tasks/new", data=form | {"important": "on", "fixed_date": "on"})
     [task] = client.get(TASKS).json()
     assert (task["important"], task["fixed_date"]) == (True, True)

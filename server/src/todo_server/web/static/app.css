@@ -137,7 +137,7 @@ summary { padding: 0.6rem 0; cursor: pointer; }
 .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; padding: 0.25rem 0 0.5rem; }
 .panel .notes { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 6; margin: 0; color: var(--quiet); font-size: 0.95rem; white-space: pre-line; overflow-wrap: anywhere; }
 .buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.buttons button { flex: 1 1 8rem; }
+.buttons button { flex: 1 1 6.5rem; }
 .move:not([hidden]) { display: grid; gap: 0.5rem; }
 .days { display: flex; gap: 0.25rem; }
 .days button { flex: 1; display: grid; justify-items: center; min-width: 0; padding: 0.4rem 0; border-color: var(--line); background: var(--paper); font-weight: 400; line-height: 1.25; }
@@ -150,6 +150,13 @@ summary { padding: 0.6rem 0; cursor: pointer; }
 .pick input { flex: 1; min-width: 0; }
 .links { display: flex; gap: 1.25rem; margin: 0; }
 .links a { display: flex; align-items: center; min-height: var(--tap); color: inherit; font-weight: 600; }
+
+.timeline { margin-top: 0.75rem; }
+.stop { display: grid; grid-template-columns: 4.75rem minmax(0, 1fr); }
+.stop h2 { margin: 0; padding: 1rem 0.5rem 0 0; font-size: 0.9rem; }
+.stop .tasks { padding: 0 0 0.5rem 1rem; border-left: 2px solid var(--line); }
+.stop--late h2 { color: var(--late); }
+.stop--late .tasks { border-color: var(--late-fill); }
 
 .folded { margin-top: 0.5rem; }
 #now + .folded { margin-top: 1.75rem; }
@@ -218,6 +225,15 @@ body:has(.env-badge) .notice { bottom: calc(3.5rem + env(safe-area-inset-bottom,
 .task-form > button { margin-top: 1rem; }
 .due-fields { display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
 .due-fields > div { display: grid; gap: 0.4rem; align-content: start; }
+.when-field { flex: 1 0 100%; }
+.when-field > div { display: flex; gap: 0.5rem; max-width: 24rem; }
+.when-field > div > input { flex: 1; min-width: 0; }
+.calendar { position: relative; flex: none; display: grid; place-items: center; width: var(--tap); border: 1px solid var(--control-line); border-radius: var(--radius); overflow: hidden; }
+.calendar .icon { width: 1.25rem; height: 1.25rem; }
+.calendar input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.calendar input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+.calendar:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+.when-field output { min-height: 1.5rem; color: var(--quiet); font-size: 0.9rem; }
 .kinds { width: 100%; margin: 0.6rem 0 0; padding: 0; border: 0; }
 .kinds legend { padding: 0; font-weight: 600; }
 .kinds label { display: flex; gap: 0.6rem; align-items: center; min-height: var(--tap); margin: 0; font-weight: 400; }

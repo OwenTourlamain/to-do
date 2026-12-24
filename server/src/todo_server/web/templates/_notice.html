@@ -5,11 +5,12 @@
     <p>{{ notice.text }}</p>
     {% if notice.undo %}
     <form method="post" action="/tasks/{{ notice.task.id }}/completions/{{ notice.undo.id }}/undo">
-      <input type="hidden" name="back" value="list">
+      <input type="hidden" name="back" value="{{ back or 'list' }}">
       <button aria-label="Undo {{ notice.task.title }}">Undo</button>
     </form>
     {% elif notice.did == "moved" %}
     <form method="post" action="/tasks/{{ notice.task.id }}/move">
+      <input type="hidden" name="back" value="{{ back or 'list' }}">
       <input type="hidden" name="day" value="{{ notice.was or '' }}">
       <button name="undo" value="1" aria-label="Undo {{ notice.task.title }}">Undo</button>
     </form>

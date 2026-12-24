@@ -1,0 +1,58 @@
+{% from "_icons.html" import icon %}
+
+{#- A row opens to show what can be done with it, so nothing is marked done by a stray tap. -#}
+{% macro row(view, done=false) %}
+{% set task = view.task %}
+{% set often = view.target or view.repeats %}
+<li class="task{% if done %} task--done{% endif %}">
+  <details name="task">
+    <summary>
+      <span class="body">
+        <span class="title">{{ task.title }}</span>
+        {% if view.waiting %}<span class="sub">{{ view.waiting }}</span>
+        {% elif often or task.fixed_date %}<span class="sub">
+          {%- if task.fixed_date %}{{ icon("fixed") }}<span class="{{ "hidden" if often }}">Fixed date</span>{% endif %}
+          {%- if often %}{{ icon("routine" if view.target else "repeat") }}{{ often }}{% endif -%}
+        </span>{% endif %}
+      </span>
+      {% if view.label and not done %}<span class="label{% if view.overdue %} label--late{% elif task.fixed_date %} label--fixed{% endif %}">{{ view.label }}</span>{% endif %}
+    </summary>
+    <div class="panel">
+      {% if task.notes %}<p class="notes">{{ task.notes }}</p>{% endif %}
+      <form class="buttons" method="post" action="/tasks/{{ task.id }}/{{ 'reopen' if done else 'complete' }}">
+        {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+        <input type="hidden" name="due" value="{{ task.next_due or '' }}">
+        <button class="primary">{{ "Reopen" if done else "Mark done" }}</button>
+        {% if not done and not view.target and not task.fixed_date %}
+        <button type="button" aria-expanded="false" aria-controls="move-{{ task.id }}" onclick="const move = document.getElementById(this.getAttribute('aria-controls')); move.hidden = !move.hidden; this.setAttribute('aria-expanded', !move.hidden)">Move</button>
+        {% elif view.skip_to and not done %}
+        <button formaction="/tasks/{{ task.id }}/skip">Skip to {{ view.skip_to }}</button>
+        {% endif %}
+      </form>
+      {% if not done and not view.target and not task.fixed_date %}
+      <form class="move" id="move-{{ task.id }}" method="post" action="/tasks/{{ task.id }}/move" hidden>
+        {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+        <input type="hidden" name="due" value="{{ task.next_due or '' }}">
+        <input type="hidden" name="was" value="{{ view.due_day or '' }}">
+        <div class="days">
+          {% for day in days %}
+          <button name="day" value="{{ day.day }}" formnovalidate aria-label="{{ day.name }} {{ day.day.day }}, {{ day.tasks }} due">
+            <span>{{ day.name }}</span><strong>{{ day.day.day }}</strong><i{% if day.tasks %} class="busy"{% endif %}></i>
+          </button>
+          {% endfor %}
+        </div>
+        <div class="pick">
+          <input type="date" name="date" min="{{ today_date }}" aria-label="Other date" required>
+          <button>Set</button>
+        </div>
+        {% if view.skip_to %}<button formaction="/tasks/{{ task.id }}/skip" formnovalidate>Skip to {{ view.skip_to }}</button>{% endif %}
+      </form>
+      {% endif %}
+      <p class="links">
+        <a href="/tasks/{{ task.id }}" hx-boost="false">Edit</a>
+        {% if not done and task.behaviour != "once" %}<a href="/tasks/{{ task.id }}?earlier=1" hx-boost="false">Done earlier</a>{% endif %}
+      </p>
+    </div>
+  </details>
+</li>
+{% endmacro %}

@@ -149,7 +149,7 @@ def _form(**fields: str) -> dict[str, str]:
 def test_add_and_complete_through_the_pages(client: TestClient) -> None:
     tomorrow = utc_now().date() + timedelta(days=1)
     day = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"][tomorrow.weekday()]
-    form = _form(due_date=tomorrow.isoformat(), **{f"day_{day}": "on"})
+    form = _form(when=tomorrow.isoformat(), **{f"day_{day}": "on"})
     assert "Every week on" in client.post("/tasks/new", data=form).text
     [task] = client.get(TASKS).json()
     assert f'name="day_{day}" checked' in client.get(f"/tasks/{task['id']}").text
@@ -159,13 +159,13 @@ def test_add_and_complete_through_the_pages(client: TestClient) -> None:
 
 
 def test_saving_the_form_in_a_short_month_keeps_the_31st(client: TestClient) -> None:
-    client.post("/tasks/new", data=_form(repeat_unit="months", due_date=FAR))
+    client.post("/tasks/new", data=_form(repeat_unit="months", when=FAR))
     [task] = client.get(TASKS).json()
     client.post(f"/tasks/{task['id']}/complete")
     [task] = client.get(TASKS).json()
     assert task["next_due"] == "2030-02-28T00:00:00Z"
 
-    form = _form(title="New", repeat_unit="months", due_date="2030-02-28", month_by="date")
+    form = _form(title="New", repeat_unit="months", when="2030-02-28", month_by="date")
     client.post(f"/tasks/{task['id']}", data=form)
     [saved] = client.get(TASKS).json()
     assert (saved["title"], saved["triggers"]) == ("New", task["triggers"])
@@ -179,8 +179,7 @@ def test_the_form_keeps_a_custom_rule(client: TestClient) -> None:
         title="Teeth",
         repeat_mode="custom",
         custom_rule="FREQ=DAILY;BYHOUR=8,21",
-        due_date=FAR,
-        due_time="08:00",
+        when=f"{FAR} 08:00",
     )
     client.post(f"/tasks/{task['id']}", data=form)
     [saved] = client.get(TASKS).json()

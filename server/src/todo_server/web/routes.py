@@ -1,14 +1,14 @@
 """Web UI routes."""
 
 from contextlib import suppress
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
 from urllib.parse import parse_qsl
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 
 from todo_server.clock import utc_now
 from todo_server.identity import COOKIE_MAX_AGE, CurrentUser, remember_user
@@ -23,8 +23,16 @@ from todo_server.models import (
 )
 from todo_server.services import tasks as task_service
 from todo_server.services.users import InvalidUserName, add_user
+from todo_server.typed_dates import read_typed_date, write_typed_date
 from todo_server.web.forms import fill_task_form, read_date, read_moment, read_task_form
-from todo_server.web.views import TaskView, describe_notice, next_days, view_history, view_task
+from todo_server.web.views import (
+    TaskView,
+    describe_notice,
+    lay_out_timeline,
+    next_days,
+    view_history,
+    view_task,
+)
 
 router = APIRouter(include_in_schema=False)
 
@@ -65,8 +73,8 @@ def _theme(request: Request) -> str | None:
     return theme if theme in THEMES else None
 
 
-def _today(user: User) -> date:
-    return utc_now().astimezone(task_service.user_timezone(user)).date()
+def _local_now(user: User) -> datetime:
+    return utc_now().astimezone(task_service.user_timezone(user))
 
 
 def _view(task: Task, user: User, now: datetime, latest: Completion | None = None) -> TaskView:
@@ -131,6 +139,23 @@ def _tasks_page(request: Request, user: User) -> HTMLResponse:
     )
 
 
+def _timeline_page(request: Request, user: User) -> HTMLResponse:
+    """Everything with a day, in order, and routines on the day they come round again."""
+    now, tz = utc_now(), task_service.user_timezone(user)
+    with request.app.state.db.unit_of_work() as uow:
+        tasks = task_service.list_tasks(uow, user, now=now)
+    active = [task for task in tasks if task.status is TaskStatus.ACTIVE]
+    return _page(
+        request,
+        "timeline.html",
+        user,
+        stops=lay_out_timeline([_view(task, user, now) for task in active], now, tz),
+        notice=_notice(request, user, now),
+        days=next_days(active, now, tz),
+        today_date=now.astimezone(tz).date(),
+    )
+
+
 def _projects_page(request: Request, user: User) -> HTMLResponse:
     """Projects to pick from: the ones worked on last come first, then new ones."""
     now = utc_now()
@@ -158,6 +183,11 @@ def _projects_page(request: Request, user: User) -> HTMLResponse:
 def _list_url(behaviour: Behaviour) -> str:
     """The page that lists this kind of task."""
     return "/projects" if behaviour is Behaviour.SOMEDAY else "/"
+
+
+def _back_url(form: dict[str, str], behaviour: Behaviour) -> str:
+    """The page a button was on, for the lists of tasks."""
+    return "/timeline" if form.get("back") == "timeline" else _list_url(behaviour)
 
 
 def _hold_values(task: Task, tz: ZoneInfo) -> dict[str, str]:
@@ -201,6 +231,11 @@ def index(request: Request, user: CurrentUser) -> HTMLResponse:
     return _tasks_page(request, user)
 
 
+@router.get("/timeline", response_class=HTMLResponse)
+def timeline(request: Request, user: CurrentUser) -> HTMLResponse:
+    return _timeline_page(request, user)
+
+
 @router.get("/projects", response_class=HTMLResponse)
 def projects(request: Request, user: CurrentUser) -> HTMLResponse:
     return _projects_page(request, user)
@@ -221,11 +256,20 @@ def create_task(request: Request, form: Form, user: CurrentUser) -> HTMLResponse
     try:
         with request.app.state.db.unit_of_work() as uow:
             task = task_service.create_task(
-                uow, user, read_task_form(form, today=_today(user)), now=utc_now()
+                uow, user, read_task_form(form, now=_local_now(user)), now=utc_now()
             )
     except task_service.InvalidTask as error:
         return _page(request, "task_new.html", user, status_code=422, values=form, error=str(error))
     return _after(_list_url(task.behaviour), "added", task.id)
+
+
+@router.get("/tasks/when")
+def explain_typed_date(user: CurrentUser, when: str = "") -> PlainTextResponse:
+    """What the form takes a typed date to mean. Empty while it can't tell."""
+    try:
+        return PlainTextResponse(write_typed_date(*read_typed_date(when, _local_now(user))))
+    except ValueError:
+        return PlainTextResponse("")
 
 
 @router.get("/tasks/{task_id}", response_model=None)
@@ -247,7 +291,7 @@ def edit_task(
         ):
             task = task_service.get_task(uow, user, task_id, now=utc_now())
             current = task_service.details_of(task, user)
-            details = read_task_form(form, today=_today(user), current=current)
+            details = read_task_form(form, now=_local_now(user), current=current)
             task_service.edit_task(uow, user, task_id, details, now=utc_now())
             url = f"{_list_url(details.behaviour)}?did=saved&task={task_id}"
     except task_service.InvalidTask as error:
@@ -260,17 +304,17 @@ def move_task(
     request: Request, form: Form, user: CurrentUser, task_id: UUID
 ) -> HTMLResponse | RedirectResponse:
     """To one of the days on offer, or the picked date. `was` is the way back."""
-    url = "/"
+    url = page = _back_url(form, Behaviour.ONCE)
     try:
         with suppress(task_service.TaskNotFound), request.app.state.db.unit_of_work() as uow:
             day = read_date(form, "day") or read_date(form, "date")
             if day is None and "undo" not in form:
                 raise task_service.InvalidTask("Choose a date.")
             task_service.move_task(uow, user, task_id, day, now=utc_now())
-            url = f"/?did=undone&task={task_id}"
+            url = f"{page}?did=undone&task={task_id}"
             if "undo" not in form:
                 was = read_date(form, "was")
-                url = f"/?did=moved&task={task_id}&was={was or ''}"
+                url = f"{page}?did=moved&task={task_id}&was={was or ''}"
     except task_service.InvalidTask as error:
         return _task_page(request, user, task_id, status_code=422, action_error=str(error))
     return RedirectResponse(url, status_code=303)
@@ -348,7 +392,7 @@ def act_on_task(
         # shows it.
         with suppress(task_service.TaskNotFound), request.app.state.db.unit_of_work() as uow:
             task = task_service.get_task(uow, user, task_id, now=now)
-            url = _list_url(task.behaviour)
+            url = _back_url(form, task.behaviour)
             if action in ("complete", "skip") and _already_moved_on(task, form, now, tz):
                 # A double click still says what the first one did.
                 if task.last_done_at and now - task.last_done_at < timedelta(seconds=3):
@@ -419,7 +463,7 @@ def _already_moved_on(task: Task, form: Form, now: datetime, tz: ZoneInfo) -> bo
 def undo_completion(
     request: Request, form: Form, user: CurrentUser, task_id: UUID, completion_id: UUID
 ) -> HTMLResponse | RedirectResponse:
-    """`back=list` returns to the list the task is on, for the Undo in the message there."""
+    """`back` returns to the list it was undone from, for the Undo in the message there."""
     url = f"/tasks/{task_id}"
     # An entry that is no longer the latest needs no error either: the fresh page shows why.
     with (
@@ -427,8 +471,8 @@ def undo_completion(
         request.app.state.db.unit_of_work() as uow,
     ):
         task = task_service.get_task(uow, user, task_id, now=utc_now())
-        if form.get("back") == "list":
-            url = _list_url(task.behaviour)
+        if form.get("back"):
+            url = _back_url(form, task.behaviour)
         task_service.undo_completion(uow, user, task_id, completion_id, now=utc_now())
         url = f"{url}?did=undone&task={task_id}"
     return RedirectResponse(url, status_code=303)

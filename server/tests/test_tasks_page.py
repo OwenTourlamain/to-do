@@ -173,10 +173,10 @@ def test_a_monthly_bill_needs_its_first_date(client: TestClient) -> None:
         "repeat_mode": "schedule",
         "repeat_count": "1",
     }
-    response = client.post("/tasks/new", data=form | {"repeat_unit": "months", "due_date": ""})
+    response = client.post("/tasks/new", data=form | {"repeat_unit": "months", "when": ""})
     assert response.status_code == 422 and "Choose the first date" in response.text
     assert (
-        client.post("/tasks/new", data=form | {"repeat_unit": "weeks", "due_date": ""}).status_code
+        client.post("/tasks/new", data=form | {"repeat_unit": "weeks", "when": ""}).status_code
         == 200
     )
 

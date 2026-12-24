@@ -1,26 +1,28 @@
 """Turn the task form's text fields into task details, and back."""
 
 from collections.abc import Mapping
-from datetime import date, datetime, time
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from todo_server.models import Behaviour
 from todo_server.scheduling import Interval, IntervalUnit
 from todo_server.services.tasks import InvalidTask, TaskDetails
+from todo_server.typed_dates import read_typed_date, write_typed_date
 from todo_server.web.repeats import WEEKDAYS, build_rule, fill_rule
 
 _RULE_FIELDS = (
-    *("due_date", "repeat_mode", "repeat_count", "repeat_unit", "month_by"),
+    *("repeat_mode", "repeat_count", "repeat_unit", "month_by"),
     *(f"day_{day}" for day in WEEKDAYS),
 )
+UNCLEAR_DATE = 'Enter a due date like "tomorrow 4pm", "Fri" or "28 Dec".'
 
 
 def read_task_form(
-    form: Mapping[str, str], *, today: date, current: TaskDetails | None = None
+    form: Mapping[str, str], *, now: datetime, current: TaskDetails | None = None
 ) -> TaskDetails:
     """Fields that the chosen kind of task doesn't use are hidden on the form, so ignore them.
 
-    `current` is what the form was filled in from, when editing.
+    `now` is the user's local time. `current` is what the form was filled in from, when editing.
     """
     try:
         behaviour = Behaviour(form.get("behaviour", Behaviour.ONCE))
@@ -29,8 +31,11 @@ def read_task_form(
     due_date = due_time = show_days_before = None
     fixed_date = False
     if behaviour in (Behaviour.ONCE, Behaviour.RECURRING):
-        due_date = read_date(form, "due_date")
-        due_time = _parse(time, form.get("due_time"), "Enter the time as hours:minutes.")
+        if when := form.get("when", "").strip():
+            try:
+                due_date, due_time = read_typed_date(when, now)
+            except ValueError as error:
+                raise InvalidTask(UNCLEAR_DATE) from error
         show_days_before = _days(form.get("show_days_before"))
         fixed_date = bool(form.get("fixed_date"))
     repeat_after = repeat_rule = None
@@ -40,7 +45,7 @@ def read_task_form(
         else:
             if due_date is None and form.get("repeat_unit") in ("months", "years"):
                 raise InvalidTask("Choose the first date, so it repeats on the right day.")
-            repeat_rule = _rule(form, due_date or today, current)
+            repeat_rule = _rule(form, due_date or now.date(), current)
     return TaskDetails(
         title=form.get("title", ""),
         notes=form.get("notes"),
@@ -73,7 +78,8 @@ def _rule(form: Mapping[str, str], start: date, current: TaskDetails | None) -> 
     # again from an untouched form could change it.
     if current and current.repeat_rule:
         shown = fill_task_form(current)
-        if all(form.get(name, "") == shown.get(name, "") for name in _RULE_FIELDS):
+        same = all(form.get(name, "") == shown.get(name, "") for name in _RULE_FIELDS)
+        if same and start == current.due_date:
             return current.repeat_rule
     every = Interval.parse(_interval(form, "repeat"))
     try:
@@ -107,8 +113,7 @@ def fill_task_form(details: TaskDetails) -> dict[str, str]:
         "title": details.title,
         "notes": details.notes or "",
         "behaviour": details.behaviour,
-        "due_date": details.due_date.isoformat() if details.due_date else "",
-        "due_time": details.due_time.isoformat("minutes") if details.due_time else "",
+        "when": write_typed_date(details.due_date, details.due_time) if details.due_date else "",
         "next_step": details.next_step or "",
         "show_days_before": str(details.show_days_before or ""),
         "important": "on" if details.important else "",
@@ -126,7 +131,7 @@ def _interval(form: Mapping[str, str], prefix: str) -> str:
         raise InvalidTask("Choose how often: a whole number from 1 to 999.") from error
 
 
-def _parse[T: (date, datetime, time)](kind: type[T], text: str | None, problem: str) -> T | None:
+def _parse[T: (date, datetime)](kind: type[T], text: str | None, problem: str) -> T | None:
     if not text:
         return None
     try:

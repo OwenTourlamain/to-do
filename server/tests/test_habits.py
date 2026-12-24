@@ -87,7 +87,7 @@ def test_pages(client: TestClient) -> None:
         "behaviour": "habit",
         "target_count": "1",
         "target_unit": "days",
-        "due_date": "2026-07-01",  # hidden for a habit, so ignored
+        "when": "2026-07-01",  # hidden for a habit, so ignored
     }
     assert ">Not done yet</span>" in client.post("/tasks/new", data=form).text
     assert "<h2>Routines</h2>" in client.get("/").text

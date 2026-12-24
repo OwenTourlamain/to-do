@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% set back = "timeline" %}
+{% from "_row.html" import row with context %}
+{% block title %}Timeline{% endblock %}
+{% block top %}<h1>Timeline</h1>{% endblock %}
+{% block content %}
+  {#- The same parts and settings as the list in tasks.html. #}
+  <main hx-boost="true" hx-push-url="false" hx-target="#now" hx-swap="outerHTML show:none"
+        hx-select="#now" hx-select-oob="#notice:innerHTML">
+    <div hidden hx-get="/timeline" hx-trigger="every 60s [!document.querySelector('#now details[open]')]" hx-select-oob="unset"></div>
+    <div id="now" class="timeline">
+      {% for stop in stops %}
+      <section class="stop{% if stop.late %} stop--late{% endif %}">
+        <h2>{{ stop.name }}</h2>
+        <ul class="tasks">
+          {% for view in stop.views %}{{ row(view) }}{% endfor %}
+        </ul>
+      </section>
+      {% else %}
+      <p class="empty">Nothing with a date.</p>
+      {% endfor %}
+    </div>
+    {% include "_notice.html" %}
+  </main>
+{% endblock %}
