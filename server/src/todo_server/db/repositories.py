@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from todo_server.db.errors import NotFoundError
 from todo_server.db.tables import CompletionRow, TaskRow, TaskStateRow, TriggerRow, UserRow
-from todo_server.models import Completion, Due, Task, TaskStatus, Trigger, User
+from todo_server.models import Completion, Due, Task, TaskStatus, Trigger, User, Waiting
 
 # --- mapping -----------------------------------------------------------------
 
@@ -48,7 +48,14 @@ def _task(row: TaskRow) -> Task:
         next_due_all_day=row.state.next_due_all_day if row.state else False,
         last_done_at=row.state.last_done_at if row.state else None,
         target_interval=row.target_interval,
+        waiting=_waiting(row),
     )
+
+
+def _waiting(row: TaskRow) -> Waiting | None:
+    if row.status is not TaskStatus.WAITING:
+        return None
+    return Waiting(reason=row.waiting_reason, until=row.waiting_until)
 
 
 def _completion(row: CompletionRow) -> Completion:
@@ -129,6 +136,8 @@ class TaskRepository:
             behaviour=task.behaviour,
             status=task.status,
             target_interval=task.target_interval,
+            waiting_reason=task.waiting.reason if task.waiting else None,
+            waiting_until=task.waiting.until if task.waiting else None,
             created_by=task.created_by,
             created_at=task.created_at,
             updated_at=task.updated_at,
@@ -168,6 +177,8 @@ class TaskRepository:
         row.behaviour = task.behaviour
         row.status = task.status
         row.target_interval = task.target_interval
+        row.waiting_reason = task.waiting.reason if task.waiting else None
+        row.waiting_until = task.waiting.until if task.waiting else None
         row.updated_at = task.updated_at
         self._sync_triggers(row, task.triggers)
         if row.state is None:

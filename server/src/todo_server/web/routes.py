@@ -5,19 +5,30 @@ from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
 from urllib.parse import parse_qsl
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from todo_server.clock import utc_now
 from todo_server.identity import CurrentUser, remember_user
-from todo_server.models import Behaviour, CompletionSource, Task, TaskStatus, User
+from todo_server.models import (
+    Behaviour,
+    Completion,
+    CompletionSource,
+    Task,
+    TaskStatus,
+    User,
+    Waiting,
+)
 from todo_server.services import tasks as task_service
 from todo_server.services.users import InvalidUserName, add_user
-from todo_server.web.forms import fill_task_form, read_task_form
+from todo_server.web.forms import fill_task_form, read_date, read_task_form
 from todo_server.web.views import TaskView, view_history, view_task
 
 router = APIRouter(include_in_schema=False)
+
+DATED = (Behaviour.ONCE, Behaviour.RECURRING)
 
 
 async def _form(request: Request) -> dict[str, str]:
@@ -43,54 +54,74 @@ def _page(
     )
 
 
-def _view(task: Task, user: User, now: datetime) -> TaskView:
+def _view(task: Task, user: User, now: datetime, latest: Completion | None = None) -> TaskView:
     stale = task_service.needs_doing(task, user, now)
-    return view_task(task, now, task_service.user_timezone(user), stale=stale)
+    return view_task(task, now, task_service.user_timezone(user), stale=stale, latest=latest)
 
 
 def _tasks_page(
     request: Request, user: User, *, status_code: int = 200, **context: Any
 ) -> HTMLResponse:
-    with request.app.state.db.unit_of_work() as uow:
-        open_tasks = task_service.list_tasks(uow, user, TaskStatus.ACTIVE)
-        done_tasks = task_service.list_tasks(uow, user, TaskStatus.DONE)
-    context.setdefault("add_task", {})
     now = utc_now()
-    open_views = [_view(task, user, now) for task in open_tasks]
-    habits = [view for view in open_views if view.task.behaviour is Behaviour.HABIT]
+    with request.app.state.db.unit_of_work() as uow:
+        tasks = task_service.list_tasks(uow, user, now=now)
+        done = task_service.list_tasks(uow, user, TaskStatus.DONE, now=now)
+        latest = {
+            task.id: entries[0]
+            for task in tasks
+            if task.behaviour is Behaviour.SOMEDAY
+            and (entries := task_service.list_history(uow, user, task.id, now=now, limit=1))
+        }
+    active = [
+        _view(task, user, now, latest.get(task.id))
+        for task in tasks
+        if task.status is TaskStatus.ACTIVE
+    ]
+    habits = [view for view in active if view.task.behaviour is Behaviour.HABIT]
     habits.sort(key=lambda view: (not view.stale, view.task.last_done_at or view.task.created_at))
-    dated = [view for view in open_views if view.task.behaviour is not Behaviour.HABIT]
+    dated = [view for view in active if view.task.behaviour in DATED]
+    context.setdefault("add_task", {})
     return _page(
         request,
         "tasks.html",
         user,
         status_code=status_code,
         open_tasks=[view for view in dated if not view.later],
-        later_tasks=[view for view in dated if view.later],
         habits=habits,
-        done_tasks=[_view(task, user, now) for task in done_tasks],
+        projects=[view for view in active if view.task.behaviour is Behaviour.SOMEDAY],
+        later_tasks=[view for view in dated if view.later],
+        waiting_tasks=[_view(task, user, now) for task in tasks if task.waiting],
+        done_tasks=[_view(task, user, now) for task in done],
         **context,
     )
+
+
+def _hold_values(task: Task, tz: ZoneInfo) -> dict[str, str]:
+    """What the "put on hold" form starts with."""
+    waiting = task.waiting or Waiting()
+    until = waiting.until.astimezone(tz).date().isoformat() if waiting.until else ""
+    return {"reason": waiting.reason or "", "until": until}
 
 
 def _task_page(
     request: Request, user: User, task_id: UUID, *, status_code: int = 200, **context: Any
 ) -> HTMLResponse | RedirectResponse:
     """One task's own page, or the list if it isn't there (deleted, or another user's)."""
+    now, tz = utc_now(), task_service.user_timezone(user)
     try:
         with request.app.state.db.unit_of_work() as uow:
-            task = task_service.get_task(uow, user, task_id)
-            history = task_service.list_history(uow, user, task_id)
+            task = task_service.get_task(uow, user, task_id, now=now)
+            history = task_service.list_history(uow, user, task_id, now=now)
     except task_service.TaskNotFound:
         return RedirectResponse("/", status_code=303)
     context.setdefault("values", fill_task_form(task_service.details_of(task, user)))
-    now, tz = utc_now(), task_service.user_timezone(user)
     return _page(
         request,
         "task.html",
         user,
         status_code=status_code,
         task=task,
+        hold=_hold_values(task, tz),
         view=_view(task, user, now),
         history=[view_history(entry, now, tz) for entry in history],
         **context,
@@ -156,6 +187,51 @@ def edit_task(
     return RedirectResponse("/", status_code=303)
 
 
+@router.post("/tasks/{task_id}/progress", response_model=None)
+def log_progress(
+    request: Request, form: Form, user: CurrentUser, task_id: UUID
+) -> HTMLResponse | RedirectResponse:
+    note = form.get("note", "")
+    try:
+        with suppress(task_service.TaskNotFound), request.app.state.db.unit_of_work() as uow:
+            task_service.log_progress(
+                uow, user, task_id, note, now=utc_now(), source=CompletionSource.WEB
+            )
+    except task_service.InvalidTask as error:
+        return _task_page(
+            request, user, task_id, status_code=422, action_error=str(error), note=note
+        )
+    return RedirectResponse(f"/tasks/{task_id}", status_code=303)
+
+
+@router.post("/tasks/{task_id}/wait", response_model=None)
+def wait_for(
+    request: Request, form: Form, user: CurrentUser, task_id: UUID
+) -> HTMLResponse | RedirectResponse:
+    try:
+        with suppress(task_service.TaskNotFound), request.app.state.db.unit_of_work() as uow:
+            task_service.wait_for(
+                uow,
+                user,
+                task_id,
+                now=utc_now(),
+                reason=form.get("reason"),
+                until=read_date(form, "until"),
+            )
+    except task_service.InvalidTask as error:
+        return _task_page(
+            request, user, task_id, status_code=422, action_error=str(error), wait=form
+        )
+    return RedirectResponse(f"/tasks/{task_id}", status_code=303)
+
+
+@router.post("/tasks/{task_id}/resume")
+def resume_task(request: Request, user: CurrentUser, task_id: UUID) -> RedirectResponse:
+    with suppress(task_service.TaskNotFound), request.app.state.db.unit_of_work() as uow:
+        task_service.resume_task(uow, user, task_id, now=utc_now())
+    return RedirectResponse(f"/tasks/{task_id}", status_code=303)
+
+
 @router.post("/tasks/{task_id}/{action}", response_model=None)
 def act_on_task(
     request: Request,
@@ -170,7 +246,7 @@ def act_on_task(
         # shows it.
         with suppress(task_service.TaskNotFound), request.app.state.db.unit_of_work() as uow:
             if action in ("complete", "skip") and _already_moved_on(
-                task_service.get_task(uow, user, task_id), form, now
+                task_service.get_task(uow, user, task_id, now=now), form, now
             ):
                 return RedirectResponse("/", status_code=303)
             match action:
@@ -187,7 +263,9 @@ def act_on_task(
                 case "delete":
                     task_service.delete_task(uow, user, task_id, now=now)
     except task_service.InvalidTask as error:
-        return _task_page(request, user, task_id, status_code=422, error=str(error))
+        return _task_page(
+            request, user, task_id, status_code=422, action_error=str(error), note=note
+        )
     return RedirectResponse("/", status_code=303)
 
 

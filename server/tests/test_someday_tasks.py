@@ -1,0 +1,129 @@
+"""Long-term projects with a progress log, and putting any task on hold."""
+
+from datetime import timedelta
+from typing import Any
+from uuid import UUID
+
+import pytest
+from fastapi.testclient import TestClient
+
+from todo_server.clock import utc_now
+from todo_server.models import TaskStatus
+from todo_server.services import tasks as service
+
+TASKS = "/api/v1/tasks"
+
+
+def _create(client: TestClient, **body: Any) -> dict[str, Any]:
+    response = client.post(TASKS, json={"title": "Shelving", "behaviour": "someday"} | body)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def _post(client: TestClient, task: dict[str, Any], action: str, **body: Any) -> dict[str, Any]:
+    response = client.post(f"{TASKS}/{task['id']}/{action}", json=body)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _day(days: int) -> str:
+    return (utc_now() + timedelta(days=days)).date().isoformat()
+
+
+def _kinds(client: TestClient, task: dict[str, Any]) -> list[str]:
+    return [e["kind"] for e in client.get(f"{TASKS}/{task['id']}/completions").json()]
+
+
+def test_progress_keeps_a_project_open_until_it_is_finished(client: TestClient) -> None:
+    task = _create(client)
+    assert _post(client, task, "progress", note="Cut wood")["status"] == "active"
+    assert _post(client, task, "complete", note="Up at last")["status"] == "done"
+    assert _kinds(client, task) == ["done", "progress"]
+    response = client.post(f"{TASKS}/{task['id']}/progress", json={"note": "More"})
+    assert response.status_code == 422
+
+
+def test_progress_needs_a_project_and_a_note(client: TestClient) -> None:
+    for task, note in ((_create(client), " "), (_create(client, behaviour="once"), "x")):
+        response = client.post(f"{TASKS}/{task['id']}/progress", json={"note": note})
+        assert response.status_code == 422
+
+
+def test_projects_have_no_due_date(client: TestClient) -> None:
+    body = {"title": "x", "behaviour": "someday", "due_date": "2026-07-01"}
+    assert client.post(TASKS, json=body).status_code == 422
+
+
+def test_wait_and_resume(client: TestClient) -> None:
+    task = _create(client)
+    waiting = _post(client, task, "wait", reason=" Brackets ")
+    assert (waiting["status"], waiting["waiting"]) == (
+        "waiting",
+        {"reason": "Brackets", "until": None},
+    )
+    resumed = _post(client, task, "resume")
+    assert (resumed["status"], resumed["waiting"]) == ("active", None)
+    assert _post(client, task, "resume") == resumed
+
+
+def test_undoing_progress_leaves_a_project_waiting(client: TestClient) -> None:
+    task = _create(client)
+    _post(client, task, "progress", note="Oops")
+    _post(client, task, "wait", reason="Brackets")
+    [entry] = client.get(f"{TASKS}/{task['id']}/completions").json()
+    undone = _post(client, task, f"completions/{entry['id']}/undo")
+    assert (undone["status"], undone["waiting"]["reason"]) == ("waiting", "Brackets")
+
+
+@pytest.mark.parametrize("read", ["list", "get"])
+def test_a_waiting_task_wakes_when_its_day_comes(client: TestClient, read: str) -> None:
+    task = _create(client, behaviour="once", due_date="2020-01-01")
+    _post(client, task, "wait", until=_day(3))
+    task_id = UUID(task["id"])
+    for days, status in ((1, TaskStatus.WAITING), (4, TaskStatus.ACTIVE)):
+        now = utc_now() + timedelta(days=days)
+        with client.app.state.db.unit_of_work() as uow:
+            [user] = uow.users.list()
+            if read == "list":
+                [found] = service.list_tasks(uow, user, now=now)
+            else:
+                found = service.get_task(uow, user, task_id, now=now)
+        assert (found.status, found.waiting is None) == (status, status is TaskStatus.ACTIVE)
+        assert found.next_due is not None
+    with client.app.state.db.unit_of_work() as uow:
+        assert uow.tasks.get(task_id).status is TaskStatus.ACTIVE  # saved, not just shown
+
+
+def test_cannot_wait_for_today_or_when_done(client: TestClient) -> None:
+    task = _create(client)
+    url = f"{TASKS}/{task['id']}/wait"
+    assert client.post(url, json={"until": _day(-1)}).status_code == 422
+    _post(client, task, "complete")
+    assert client.post(url, json={}).status_code == 422
+
+
+def test_doing_a_waiting_recurring_task_makes_it_active(client: TestClient) -> None:
+    task = _create(client, behaviour="recurring", repeat_after="P1W")
+    _post(client, task, "wait", reason="Delivery")
+    done = _post(client, task, "complete")
+    assert (done["status"], done["waiting"]) == ("active", None)
+
+
+def test_pages(client: TestClient) -> None:
+    client.post("/tasks/new", data={"title": "Shelving", "behaviour": "someday"})
+    [task] = client.get(TASKS).json()
+    url = f"/tasks/{task['id']}"
+    assert "Cut wood" in client.post(f"{url}/progress", data={"note": "Cut wood"}).text
+    home = client.get("/").text
+    assert "<h2>Projects</h2>" in home and "Cut wood" in home
+
+    form = {"reason": "Brackets", "until": _day(30)}
+    assert "Waiting: Brackets, until" in client.post(f"{url}/wait", data=form).text
+    assert f'name="until" value="{_day(30)}"' in client.get(url).text
+    home = client.get("/").text
+    assert "<h2>Waiting</h2>" in home and "<h2>Projects</h2>" not in home
+    assert "Stop waiting" not in client.post(f"{url}/resume").text
+
+    for action, data in (("progress", {"note": ""}), ("wait", {"until": "2020-01-01"})):
+        response = client.post(f"{url}/{action}", data=data)
+        assert response.status_code == 422 and 'role="alert"' in response.text

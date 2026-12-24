@@ -38,6 +38,7 @@ footer {
 .task .title { color: inherit; text-decoration: none; }
 .task .title:hover { text-decoration: underline; }
 .task--done .title { color: #666; text-decoration: line-through; }
+.no-tick { flex: none; width: 2rem; text-align: center; padding: 0.25rem 0; color: #666; }
 .task .due,
 .task .notes { display: block; color: #666; font-size: 0.85rem; }
 .task .notes { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -93,6 +94,7 @@ footer {
 .task-form:not(:has([value="once"]:checked)) .for-once,
 .task-form:not(:has([value="recurring"]:checked)) .for-recurring,
 .task-form:not(:has([value="habit"]:checked)) .for-habit,
+.task-form:not(:has([value="someday"]:checked)) .for-someday,
 .task-form:not(:has([value="once"]:checked, [value="recurring"]:checked)) .for-dated { display: none; }
 .hint { margin: 0; color: #666; font-size: 0.9rem; }
 
@@ -106,6 +108,9 @@ h2 { margin: 2rem 0 0.5rem; font-size: 1.15rem; }
 .actions button { font: inherit; padding: 0.5rem; }
 .actions input:not([type="hidden"]) { flex: 1 1 10rem; min-width: 0; }
 .actions p { margin: 0; }
+.actions textarea { box-sizing: border-box; width: 100%; }
+.hold { margin: 1rem 0; }
+.hold summary { cursor: pointer; }
 
 .history { list-style: none; margin: 0; padding: 0; }
 .history li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.5rem 0; border-bottom: 1px solid #ddd; }

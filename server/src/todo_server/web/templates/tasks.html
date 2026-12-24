@@ -3,15 +3,21 @@
 {% macro row(view, done) %}
 {% set task = view.task %}
 <li class="task{% if done %} task--done{% endif %}">
+  {% if task.behaviour == "someday" and not done %}
+  <span class="no-tick" aria-hidden="true">&bull;</span>
+  {% else %}
   <form method="post" action="/tasks/{{ task.id }}/{{ 'reopen' if done else 'complete' }}">
     <input type="hidden" name="due" value="{{ task.next_due or '' }}">
     <button class="tick" aria-label="{{ 'Reopen' if done else 'Complete' }} {{ task.title }}" title="{{ 'Reopen' if done else 'Complete' }}">{% if done %}&#10003;{% endif %}</button>
   </form>
+  {% endif %}
   <div class="body">
     <a class="title" href="/tasks/{{ task.id }}" hx-boost="false">{{ task.title }}</a>
     {% if view.due and not done %}<span class="due{% if view.overdue %} due--overdue{% endif %}">{% if view.overdue %}Overdue: {% endif %}{{ [view.due, view.repeats] | select | join(", ") }}</span>{% endif %}
     {% if view.habit %}<span class="due{% if view.stale %} due--stale{% endif %}">{{ view.habit }}</span>{% endif %}
-    {% if task.notes %}<span class="notes">{{ task.notes }}</span>{% endif %}
+    {% if view.waiting %}<span class="due">{{ view.waiting }}</span>{% endif %}
+    {% if view.latest %}<span class="notes">{{ view.latest.when }}: {{ view.latest.entry.note or view.latest.what }}</span>
+    {% elif task.notes %}<span class="notes">{{ task.notes }}</span>{% endif %}
   </div>
   <form method="post" action="/tasks/{{ task.id }}/delete" hx-confirm="Delete “{{ task.title }}”?">
     <button class="delete" aria-label="Delete {{ task.title }}">Delete</button>
@@ -23,7 +29,7 @@
   <h1>Tasks</h1>
   {#- hx-boost sends these forms in the background; only the parts named here are replaced. -#}
   <main hx-boost="true" hx-push-url="false" hx-target="#open-tasks" hx-swap="outerHTML"
-        hx-select="#open-tasks" hx-select-oob="#habits,#later,#done-tasks,#done-count,#user-picker">
+        hx-select="#open-tasks" hx-select-oob="#habits,#projects,#later,#waiting,#done-tasks,#done-count,#user-picker">
     <form class="add-task" method="post" action="/tasks" hx-on::after-request="if (event.detail.successful) this.reset()">
       <input name="title" value="{{ add_task.title }}" aria-label="New task" placeholder="New task"
              maxlength="500" pattern=".*\S.*" title="Enter a title" autocomplete="off" required>
@@ -46,11 +52,29 @@
       {% endif %}
     </section>
 
+    <section id="projects">
+      {% if projects %}
+      <h2>Projects</h2>
+      <ul class="tasks" id="project-tasks">
+        {% for view in projects %}{{ row(view, false) }}{% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+
     <section id="later">
       {% if later_tasks %}
       <h2>Later</h2>
       <ul class="tasks" id="later-tasks">
         {% for view in later_tasks %}{{ row(view, false) }}{% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+
+    <section id="waiting">
+      {% if waiting_tasks %}
+      <h2>Waiting</h2>
+      <ul class="tasks" id="waiting-tasks">
+        {% for view in waiting_tasks %}{{ row(view, false) }}{% endfor %}
       </ul>
       {% endif %}
     </section>

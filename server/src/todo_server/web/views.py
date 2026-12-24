@@ -19,9 +19,18 @@ class TaskView:
     repeats: str | None
     habit: str | None
     stale: bool
+    waiting: str | None
+    latest: "HistoryView | None" = None  # the last entry in a project's log
 
 
-def view_task(task: Task, now: datetime, tz: ZoneInfo, *, stale: bool = False) -> TaskView:
+def view_task(
+    task: Task,
+    now: datetime,
+    tz: ZoneInfo,
+    *,
+    stale: bool = False,
+    latest: Completion | None = None,
+) -> TaskView:
     today = now.astimezone(tz).date()
     return TaskView(
         task=task,
@@ -31,7 +40,18 @@ def view_task(task: Task, now: datetime, tz: ZoneInfo, *, stale: bool = False) -
         repeats=_describe_repeat(task),
         habit=_describe_habit(task, today, tz),
         stale=stale,
+        waiting=_describe_waiting(task, today, tz),
+        latest=view_history(latest, now, tz) if latest else None,
     )
+
+
+def _describe_waiting(task: Task, today: date, tz: ZoneInfo) -> str | None:
+    if task.waiting is None:
+        return None
+    text = f"Waiting: {task.waiting.reason}" if task.waiting.reason else "On hold"
+    if task.waiting.until is None:
+        return text
+    return f"{text}, until {describe_day(task.waiting.until.astimezone(tz).date(), today)}"
 
 
 def _describe_habit(task: Task, today: date, tz: ZoneInfo) -> str | None:

@@ -16,7 +16,7 @@ def read_task_form(form: Mapping[str, str]) -> TaskDetails:
         raise InvalidTask("Choose a kind of task.") from error
     due_date = due_time = None
     if behaviour in (Behaviour.ONCE, Behaviour.RECURRING):
-        due_date = _parse(date, form.get("due_date"), "Enter the date as year-month-day.")
+        due_date = read_date(form, "due_date")
         due_time = _parse(time, form.get("due_time"), "Enter the time as hours:minutes.")
     return TaskDetails(
         title=form.get("title", ""),
@@ -27,6 +27,10 @@ def read_task_form(form: Mapping[str, str]) -> TaskDetails:
         repeat_after=_interval(form, "repeat") if behaviour is Behaviour.RECURRING else None,
         target_interval=_interval(form, "target") if behaviour is Behaviour.HABIT else None,
     )
+
+
+def read_date(form: Mapping[str, str], name: str) -> date | None:
+    return _parse(date, form.get(name), "Enter the date as year-month-day.")
 
 
 def fill_task_form(details: TaskDetails) -> dict[str, str]:

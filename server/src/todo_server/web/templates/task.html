@@ -15,12 +15,40 @@
     {% elif view.due or view.repeats %}
     <p class="summary{% if view.overdue %} due--overdue{% endif %}">{% if view.overdue %}Overdue: {% endif %}{{ [view.due, view.repeats] | select | join(", ") }}</p>
     {% endif %}
+    {% if view.waiting %}
+    <form class="actions" method="post" action="/tasks/{{ task.id }}/resume">
+      <p>{{ view.waiting }}</p>
+      <button>Stop waiting</button>
+    </form>
+    {% endif %}
+    {% if action_error %}<p class="error" role="alert">{{ action_error }}</p>{% endif %}
+
+    {% if task.behaviour == "someday" %}
+    <form class="actions" method="post" action="/tasks/{{ task.id }}/progress">
+      <textarea name="note" rows="3" aria-label="What did you do?" placeholder="What did you do?" maxlength="20000">
+{{ note or "" }}</textarea>
+      <button>Log progress</button>
+      <button formaction="/tasks/{{ task.id }}/complete">Finish project</button>
+    </form>
+    {% else %}
     <form class="actions" method="post" action="/tasks/{{ task.id }}/complete">
       <input type="hidden" name="due" value="{{ task.next_due or '' }}">
-      <input name="note" aria-label="Note (optional)" placeholder="Note (optional)" maxlength="20000" autocomplete="off">
+      <input name="note" value="{{ note or '' }}" aria-label="Note (optional)" placeholder="Note (optional)" maxlength="20000" autocomplete="off">
       <button>Done</button>
       {% if task.behaviour == "recurring" %}<button formaction="/tasks/{{ task.id }}/skip">Skip this time</button>{% endif %}
     </form>
+    {% endif %}
+
+    <details class="hold"{% if wait %} open{% endif %}>
+      <summary>{{ "Change what it's waiting for" if task.waiting else "Put on hold" }}</summary>
+      <form class="task-form" method="post" action="/tasks/{{ task.id }}/wait">
+        <label for="reason">Waiting for (optional)</label>
+        <input id="reason" name="reason" value="{{ (wait or hold).reason }}" maxlength="500" autocomplete="off">
+        <label for="until">Until (optional)</label>
+        <input id="until" type="date" name="until" value="{{ (wait or hold).until }}">
+        <button>{{ "Save" if task.waiting else "Put on hold" }}</button>
+      </form>
+    </details>
     {% endif %}
 
     <h2>Details</h2>

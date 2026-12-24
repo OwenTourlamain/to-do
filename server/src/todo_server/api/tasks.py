@@ -61,6 +61,13 @@ class TriggerOut(BaseModel):
     timezone: str | None
 
 
+class WaitingOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    reason: str | None
+    until: datetime | None
+
+
 class TaskOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -75,6 +82,7 @@ class TaskOut(BaseModel):
     last_done_at: datetime | None
     target_interval: str | None
     is_stale: bool = False
+    waiting: WaitingOut | None
     created_by: UUID
     created_at: datetime
     updated_at: datetime
@@ -84,6 +92,19 @@ class CompletionIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     note: str | None = None
+
+
+class ProgressIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    note: str
+
+
+class WaitIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str | None = None
+    until: date | None = None
 
 
 class CompletionOut(BaseModel):
@@ -127,13 +148,13 @@ def list_tasks(
     request: Request, user: CurrentUser, status: TaskStatus | None = None
 ) -> list[TaskOut]:
     with request.app.state.db.unit_of_work() as uow:
-        return [_out(task, user) for task in service.list_tasks(uow, user, status)]
+        return [_out(task, user) for task in service.list_tasks(uow, user, status, now=utc_now())]
 
 
 @router.get("/{task_id}", response_model=TaskOut)
 def get_task(request: Request, user: CurrentUser, task_id: UUID) -> TaskOut:
     with _http_errors(), request.app.state.db.unit_of_work() as uow:
-        return _out(service.get_task(uow, user, task_id), user)
+        return _out(service.get_task(uow, user, task_id, now=utc_now()), user)
 
 
 @router.patch("/{task_id}", response_model=TaskOut)
@@ -142,7 +163,7 @@ def edit_task(request: Request, user: CurrentUser, task_id: UUID, body: TaskEdit
     if "due_date" in changes and changes["due_date"] is None:
         changes.setdefault("due_time", None)
     with _http_errors(), request.app.state.db.unit_of_work() as uow:
-        current = service.details_of(service.get_task(uow, user, task_id), user)
+        current = service.details_of(service.get_task(uow, user, task_id, now=utc_now()), user)
         current = service.with_behaviour(current, changes.get("behaviour", current.behaviour))
         return _out(
             service.edit_task(uow, user, task_id, replace(current, **changes), now=utc_now()), user
@@ -177,10 +198,34 @@ def skip_task(
         )
 
 
+@router.post("/{task_id}/progress", response_model=TaskOut)
+def log_progress(request: Request, user: CurrentUser, task_id: UUID, body: ProgressIn) -> TaskOut:
+    with _http_errors(), request.app.state.db.unit_of_work() as uow:
+        task = service.log_progress(
+            uow, user, task_id, body.note, now=utc_now(), source=CompletionSource.API
+        )
+        return _out(task, user)
+
+
+@router.post("/{task_id}/wait", response_model=TaskOut)
+def wait_for(request: Request, user: CurrentUser, task_id: UUID, body: WaitIn) -> TaskOut:
+    with _http_errors(), request.app.state.db.unit_of_work() as uow:
+        task = service.wait_for(
+            uow, user, task_id, now=utc_now(), reason=body.reason, until=body.until
+        )
+        return _out(task, user)
+
+
+@router.post("/{task_id}/resume", response_model=TaskOut)
+def resume_task(request: Request, user: CurrentUser, task_id: UUID) -> TaskOut:
+    with _http_errors(), request.app.state.db.unit_of_work() as uow:
+        return _out(service.resume_task(uow, user, task_id, now=utc_now()), user)
+
+
 @router.get("/{task_id}/completions", response_model=list[CompletionOut])
 def list_completions(request: Request, user: CurrentUser, task_id: UUID) -> list[Completion]:
     with _http_errors(), request.app.state.db.unit_of_work() as uow:
-        return service.list_history(uow, user, task_id)
+        return service.list_history(uow, user, task_id, now=utc_now())
 
 
 @router.post("/{task_id}/completions/{completion_id}/undo", response_model=TaskOut)

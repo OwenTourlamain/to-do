@@ -38,6 +38,14 @@ class Due:
 
 
 @dataclass(frozen=True, kw_only=True)
+class Waiting:
+    """What a waiting task waits for. When `until` passes, it goes back to being active."""
+
+    reason: str | None = None
+    until: datetime | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
 class Trigger:
     """One thing that can make a task due. `config` depends on `kind`."""
 
@@ -62,6 +70,7 @@ class Task:
     next_due_all_day: bool = False
     last_done_at: datetime | None = None
     target_interval: str | None = None  # how often a habit should be done, such as P2D
+    waiting: Waiting | None = None  # set while the status is waiting
 
     @property
     def due(self) -> Due | None:

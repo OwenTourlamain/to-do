@@ -5,7 +5,7 @@
 
 <fieldset class="kinds">
   <legend>Kind</legend>
-  {% for value, name in [("once", "One-off"), ("recurring", "Repeating"), ("habit", "Habit")] %}
+  {% for value, name in [("once", "One-off"), ("recurring", "Repeating"), ("habit", "Habit"), ("someday", "Project")] %}
   <label><input type="radio" name="behaviour" value="{{ value }}"{% if values.behaviour == value %} checked{% endif %}> {{ name }}</label>
   {% endfor %}
 </fieldset>
@@ -29,6 +29,8 @@
   <div>{{ interval("target") }}</div>
   <p class="hint">A habit is never overdue. It just shows when it&rsquo;s time to do it again.</p>
 </div>
+
+<p class="hint for-someday">A long-term project is never due. Log your progress on it as you go.</p>
 
 <div class="due-fields for-dated">
   <div>

@@ -1,4 +1,4 @@
-"""Tasks: create, edit, list, complete, skip, undo, reopen and delete.
+"""Tasks: create, edit, list, complete, skip, undo, put on hold, reopen and delete.
 
 For now a task belongs to the user who created it, and nobody else can see or
 change it. Audiences (shared tasks) will replace that rule here.
@@ -22,6 +22,7 @@ from todo_server.models import (
     Trigger,
     TriggerKind,
     User,
+    Waiting,
 )
 from todo_server.scheduling import Interval, IntervalUnit, due_on, is_stale, local_parts, next_due
 
@@ -108,7 +109,7 @@ def edit_task(
     uow: UnitOfWork, user: User, task_id: UUID, details: TaskDetails, *, now: datetime
 ) -> Task:
     """Replace the task's details. Saving them unchanged leaves the task as it was."""
-    task = get_task(uow, user, task_id)
+    task = get_task(uow, user, task_id, now=now)
     before = details_of(task, user)
     details = _checked(details, user, now)
     if details == before:
@@ -150,8 +151,6 @@ def _checked(details: TaskDetails, user: User, now: datetime) -> TaskDetails:
                 details = replace(details, due_date=now.astimezone(user_timezone(user)).date())
         case Behaviour.HABIT:
             _checked_interval(details.target_interval)
-        case Behaviour.SOMEDAY:
-            raise InvalidTask("Long-term projects aren't supported yet.")
     if details.repeat_after and details.behaviour is not Behaviour.RECURRING:
         raise InvalidTask("Only recurring tasks can repeat.")
     if details.target_interval and details.behaviour is not Behaviour.HABIT:
@@ -199,21 +198,103 @@ def _scheduled(task: Task, details: TaskDetails, user: User) -> Task:
     return replace(task, triggers=(trigger,), next_due=due.at, next_due_all_day=due.all_day)
 
 
-def list_tasks(uow: UnitOfWork, user: User, status: TaskStatus | None = None) -> list[Task]:
+def list_tasks(
+    uow: UnitOfWork, user: User, status: TaskStatus | None = None, *, now: datetime
+) -> list[Task]:
     """The user's tasks, soonest due first, then undated ones, oldest first.
 
     Done tasks on their own are latest first.
     """
+    for task in uow.tasks.list([TaskStatus.WAITING], created_by=user.id):
+        _wake_if_time(uow, task, now)
     tasks = uow.tasks.list([status] if status else None, created_by=user.id)
     if status is TaskStatus.DONE:
         tasks.sort(key=lambda task: (task.updated_at, task.id), reverse=True)
     return tasks
 
 
-def get_task(uow: UnitOfWork, user: User, task_id: UUID) -> Task:
+def get_task(uow: UnitOfWork, user: User, task_id: UUID, *, now: datetime) -> Task:
     task = uow.tasks.get(task_id)
     if task is None or task.created_by != user.id:
         raise TaskNotFound(str(task_id))
+    return _wake_if_time(uow, task, now)
+
+
+def _wake_if_time(uow: UnitOfWork, task: Task, now: datetime) -> Task:
+    """Make a waiting task active again once its time has come.
+
+    Nothing runs in the background, so this happens whenever tasks are read.
+    """
+    if task.waiting is None or task.waiting.until is None or now < task.waiting.until:
+        return task
+    task = replace(task, status=TaskStatus.ACTIVE, waiting=None, updated_at=now)
+    uow.tasks.update(task)
+    return task
+
+
+def wait_for(
+    uow: UnitOfWork,
+    user: User,
+    task_id: UUID,
+    *,
+    now: datetime,
+    reason: str | None = None,
+    until: date | None = None,
+) -> Task:
+    """Put a task on hold, until the start of a day or until it is resumed."""
+    task = get_task(uow, user, task_id, now=now)
+    if task.status is TaskStatus.DONE:
+        raise InvalidTask("This task is already done.")
+    tz = user_timezone(user)
+    if until and until <= now.astimezone(tz).date():
+        raise InvalidTask("Choose a day after today to wait until.")
+    waiting = Waiting(
+        reason=_checked_text(reason), until=due_on(until, None, tz).at if until else None
+    )
+    task = replace(task, status=TaskStatus.WAITING, waiting=waiting, updated_at=now)
+    uow.tasks.update(task)
+    return task
+
+
+def resume_task(uow: UnitOfWork, user: User, task_id: UUID, *, now: datetime) -> Task:
+    """Stop waiting. Does nothing if the task isn't waiting."""
+    task = get_task(uow, user, task_id, now=now)
+    if task.status is not TaskStatus.WAITING:
+        return task
+    task = replace(task, status=TaskStatus.ACTIVE, waiting=None, updated_at=now)
+    uow.tasks.update(task)
+    return task
+
+
+def log_progress(
+    uow: UnitOfWork,
+    user: User,
+    task_id: UUID,
+    note: str,
+    *,
+    now: datetime,
+    source: CompletionSource,
+) -> Task:
+    """Note some work on a long-term project, which stays open."""
+    task = get_task(uow, user, task_id, now=now)
+    if task.behaviour is not Behaviour.SOMEDAY or task.status is TaskStatus.DONE:
+        raise InvalidTask("Only open projects have a progress log.")
+    note = _checked_text(note)
+    if note is None:
+        raise InvalidTask("Say what you did.")
+    task = replace(task, updated_at=now)
+    uow.tasks.update(task)
+    uow.completions.add(
+        Completion(
+            id=uuid7(),
+            task_id=task.id,
+            user_id=user.id,
+            kind=CompletionKind.PROGRESS,
+            source=source,
+            at=now,
+            note=note,
+        )
+    )
     return task
 
 
@@ -244,7 +325,7 @@ def skip_task(
     note: str | None = None,
 ) -> Task:
     """Move a recurring task on to its next due time without doing it."""
-    if get_task(uow, user, task_id).behaviour is not Behaviour.RECURRING:
+    if get_task(uow, user, task_id, now=now).behaviour is not Behaviour.RECURRING:
         raise InvalidTask("Only recurring tasks can be skipped.")
     return _finish(uow, user, task_id, CompletionKind.SKIPPED, now=now, source=source, note=note)
 
@@ -259,7 +340,7 @@ def _finish(
     source: CompletionSource,
     note: str | None,
 ) -> Task:
-    task = get_task(uow, user, task_id)
+    task = get_task(uow, user, task_id, now=now)
     if task.status is TaskStatus.DONE:
         return task
     entry = Completion(
@@ -272,6 +353,7 @@ def _finish(
         note=_checked_text(note),
         due=task.due,
     )
+    task = replace(task, status=TaskStatus.ACTIVE, waiting=None)
     if task.behaviour is Behaviour.RECURRING:
         task = _with_due(task, next_due(task.triggers, done_at=now), now)
     elif task.behaviour is Behaviour.HABIT:
@@ -294,24 +376,28 @@ def _with_due(task: Task, due: Due | None, now: datetime) -> Task:
     )
 
 
-def list_history(uow: UnitOfWork, user: User, task_id: UUID) -> list[Completion]:
+def list_history(
+    uow: UnitOfWork, user: User, task_id: UUID, *, now: datetime, limit: int | None = None
+) -> list[Completion]:
     """Everything done to a task, newest first."""
-    return uow.completions.list_for_task(get_task(uow, user, task_id).id)
+    return uow.completions.list_for_task(get_task(uow, user, task_id, now=now).id, limit)
 
 
 def undo_completion(
     uow: UnitOfWork, user: User, task_id: UUID, completion_id: UUID, *, now: datetime
 ) -> Task:
     """Take back the latest history entry, and put the task back to how it was before it."""
-    task = get_task(uow, user, task_id)
+    task = get_task(uow, user, task_id, now=now)
     latest = uow.completions.list_for_task(task.id, limit=1)
     if not latest or latest[0].id != completion_id:
         raise InvalidTask("Only the latest entry can be undone.")
     uow.completions.undo(completion_id, at=now)
     if task.behaviour is Behaviour.RECURRING and latest[0].due:
         task = _with_due(task, latest[0].due, now)
-    else:
+    elif task.status is TaskStatus.DONE:
         task = replace(task, status=TaskStatus.ACTIVE, updated_at=now)
+    else:
+        task = replace(task, updated_at=now)
     remaining = uow.completions.list_for_task(task.id)
     done = [entry.at for entry in remaining if entry.kind is CompletionKind.DONE]
     task = replace(task, last_done_at=done[0] if done else None)
@@ -321,7 +407,7 @@ def undo_completion(
 
 def reopen_task(uow: UnitOfWork, user: User, task_id: UUID, *, now: datetime) -> Task:
     """Make a done task active again. The completion log is append-only, so it keeps its entry."""
-    task = get_task(uow, user, task_id)
+    task = get_task(uow, user, task_id, now=now)
     if task.status is not TaskStatus.DONE:
         return task
     task = replace(task, status=TaskStatus.ACTIVE, updated_at=now)
@@ -330,5 +416,5 @@ def reopen_task(uow: UnitOfWork, user: User, task_id: UUID, *, now: datetime) ->
 
 
 def delete_task(uow: UnitOfWork, user: User, task_id: UUID, *, now: datetime) -> None:
-    get_task(uow, user, task_id)
+    get_task(uow, user, task_id, now=now)
     uow.tasks.delete(task_id, at=now)
