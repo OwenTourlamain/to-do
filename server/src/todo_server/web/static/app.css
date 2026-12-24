@@ -11,6 +11,24 @@ footer {
   font-size: 0.85rem;
 }
 
+/* User picker */
+
+.user-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  align-items: baseline;
+}
+
+.user-picker select,
+.user-picker input,
+.user-picker button { font: inherit; }
+.user-picker select { max-width: 14rem; }
+.user-picker summary { cursor: pointer; }
+.user-picker details form { margin-top: 0.5rem; }
+
+.error { color: #b91c1c; }
+
 /* Environment badge (dev/edge only) */
 
 .env-badge {

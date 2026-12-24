@@ -10,9 +10,9 @@ DEFAULT_USER_NAME = "Owner"
 
 
 def ensure_default_user(uow: UnitOfWork, *, now: datetime, timezone: str) -> User:
-    """Until accounts exist, everything belongs to one built-in admin user.
+    """Make sure there is always at least one user, so there is always a current one.
 
-    Creates it on first run; afterwards returns the first user.
+    Creates a built-in admin on first run; afterwards returns the first user.
     """
     users = uow.users.list()
     if users:

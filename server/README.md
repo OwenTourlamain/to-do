@@ -10,3 +10,5 @@ uv run ruff check && uv run ruff format --check
 ```
 
 Configuration is by environment variable; see `.env.example`.
+
+There is no login yet: anyone who can open the page can act as any user. Keep it on a trusted network.

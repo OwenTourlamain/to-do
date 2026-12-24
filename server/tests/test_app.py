@@ -14,7 +14,7 @@ def test_index_renders(client: TestClient) -> None:
 def test_hello_fragment(client: TestClient) -> None:
     response = client.get("/hello")
     assert response.status_code == 200
-    assert "Hello from the server" in response.text
+    assert "Hello Owner, from the server" in response.text
     assert "<html" not in response.text
 
 
