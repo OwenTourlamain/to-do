@@ -48,7 +48,7 @@ def test_adding_and_editing_with_words(client: TestClient) -> None:
     assert "Added: Vet. Tomorrow, 16:00" in html
     [task] = client.get(TASKS).json()
     shown = write_typed_date(tomorrow, time(16))
-    assert f'name="when" value="{shown}"' in client.get(f"/tasks/{task['id']}").text
+    assert f'name="when" value="{shown}"' in client.get(f"/tasks/{task['id']}/edit").text
     client.post(f"/tasks/{task['id']}", data={"title": "Vet", "when": shown})
     assert client.get(TASKS).json()[0]["next_due"] == task["next_due"]
 

@@ -167,6 +167,16 @@ def first_occurrence(rule: str, start: date, now: datetime, tz: ZoneInfo) -> Due
     return next_occurrence(rule, start, begin - timedelta(microseconds=1), tz)
 
 
+def first_occurrences(rule: str, start: date, now: datetime, tz: ZoneInfo, count: int) -> list[Due]:
+    """The first few times a new schedule is due. Fewer if it ends."""
+    found = []
+    due = first_occurrence(rule, start, now, tz)
+    while due and len(found) < count:
+        found.append(due)
+        due = next_occurrence(rule, start, due.at, tz)
+    return found
+
+
 def next_due(
     triggers: tuple[Trigger, ...], *, done_at: datetime, due: Due | None = None
 ) -> Due | None:

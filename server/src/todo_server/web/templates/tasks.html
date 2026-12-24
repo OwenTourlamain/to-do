@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_row.html" import row with context %}
+{% from "_week.html" import week_grid %}
 
 {% macro group(id, name, views) %}
 {% if views %}
@@ -15,8 +16,8 @@
 {#- Folded lists. Only the insides are swapped, so one that is open stays open. #}
 {% macro folded(id, name, views, done=false) %}
 <details class="folded">
-  <summary>{{ name }} (<span id="{{ id }}-count">{{ views | length }}</span>)</summary>
-  <ul class="tasks" id="{{ id }}-tasks">
+  <summary>{{ name }} (<span id="{{ id }}-count" data-live>{{ views | length }}</span>)</summary>
+  <ul class="tasks" id="{{ id }}-tasks" data-live>
     {% for view in views %}{{ row(view, done) }}{% else %}<li class="empty">None</li>{% endfor %}
   </ul>
 </details>
@@ -32,14 +33,14 @@
         task is open. It is not around the list, because the buttons in there would pick up its
         settings. #}
     <div hidden hx-get="/" hx-trigger="every 60s [!document.querySelector('#now details[open]')]" hx-select-oob="unset"></div>
-    <div id="now">
+    <div id="now" data-live>
       {{ group("important", "Important", important) }}
       {{ group("today", "Today", today) }}
       {{ group("routines-stale", habit_name_plural, stale_habits) }}
       {{ group("coming-up", "Upcoming", coming_up) }}
       {{ group("any-time", "No date", any_time) }}
       {% if not (important or today or stale_habits or coming_up or any_time) %}
-      <p class="empty">Nothing to do. <a href="/tasks/new" hx-boost="false">New task</a></p>
+      <p class="empty">Nothing to do. <a href="/tasks/new" data-dialog hx-boost="false">New task</a></p>
       {% endif %}
     </div>
 
@@ -48,10 +49,10 @@
     {{ folded("waiting", "On hold", waiting_tasks) }}
 
     <details class="folded">
-      <summary>Done today (<span id="done-today-count">{{ done_today | length }}</span>)</summary>
-      <ul class="done-today" id="done-today-tasks">
+      <summary>Done today (<span id="done-today-count" data-live>{{ done_today | length }}</span>)</summary>
+      <ul class="done-today" id="done-today-tasks" data-live>
         {% for line, task in done_today %}
-        <li><a class="title" href="/tasks/{{ task.id }}" hx-boost="false">{{ task.title }}</a> <span class="when">{{ line.when }}</span>
+        <li><a class="title" href="/tasks/{{ task.id }}" data-open="{{ task.id }}" hx-boost="false">{{ task.title }}</a> <span class="when">{{ line.when }}</span>
           {% if line.entry.note %}<p>{{ line.entry.note }}</p>{% endif %}</li>
         {% else %}<li class="empty">None</li>{% endfor %}
       </ul>
@@ -60,4 +61,6 @@
     {{ folded("done", "Finished", done_tasks, true) }}
     {% include "_notice.html" %}
   </main>
+  {% if compact %}<div class="wide" id="week" data-live>{{ week_grid(week) }}</div>
+  {% else %}<aside id="pane" aria-label="Task"></aside>{% endif %}
 {% endblock %}

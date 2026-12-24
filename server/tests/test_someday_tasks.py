@@ -152,7 +152,9 @@ def test_only_projects_have_a_next_step(client: TestClient) -> None:
 
 
 def test_add_a_project_starts_as_one(client: TestClient) -> None:
-    assert 'value="someday" checked' in client.get("/tasks/new?kind=someday").text
+    page = client.get("/tasks/new?kind=someday").text
+    assert 'name="behaviour" value="someday"' in page and "New project" in page
+    assert 'name="when"' not in page and 'name="next_step"' in page
 
 
 def test_pages(client: TestClient) -> None:

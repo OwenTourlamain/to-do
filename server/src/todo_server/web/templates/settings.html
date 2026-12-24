@@ -10,6 +10,16 @@
       {% endfor %}
     </form>
 
+    <div class="wide">
+      <h2>Desktop view</h2>
+      <form class="actions" method="post" action="/settings/view">
+        {% for value, name in [("", "Standard"), ("compact", "Compact")] %}
+        <button name="view" value="{{ value }}" aria-pressed="{{ "true" if (value == "compact") == compact else "false" }}">{{ name }}</button>
+        {% endfor %}
+      </form>
+      <p class="hint">Compact shows your list and the week together.</p>
+    </div>
+
     <h2>Users</h2>
     <ul class="users">
       {% for user in users %}<li>{{ user.name }}</li>{% endfor %}

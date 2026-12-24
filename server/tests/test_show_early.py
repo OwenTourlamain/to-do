@@ -76,7 +76,7 @@ def test_the_form(client: TestClient) -> None:
     client.post("/tasks/new", data=form)
     [task] = client.get(TASKS).json()
     assert task["show_days_before"] == 5
-    assert 'name="show_days_before" value="5"' in client.get(f"/tasks/{task['id']}").text
+    assert 'name="show_days_before" value="5"' in client.get(f"/tasks/{task['id']}/edit").text
     client.post(f"/tasks/{task['id']}", data=form | {"show_days_before": ""})
     assert client.get(TASKS).json()[0]["show_days_before"] is None
     assert client.post("/tasks/new", data=form | {"show_days_before": "x"}).status_code == 422

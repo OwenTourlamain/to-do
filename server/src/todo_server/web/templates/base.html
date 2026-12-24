@@ -1,10 +1,12 @@
+{% from "_icons.html" import icon -%}
 <!doctype html>
-<html lang="en"{% if theme %} data-theme="{{ theme }}"{% endif %}>
+<html lang="en"{% if compact %} data-view="compact"{% endif %}{% if theme %} data-theme="{{ theme }}"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>{% block title %}To-do{% endblock %}</title>
   <script src="{{ url_for('static', path='htmx.min.js') }}"></script>
+  <script src="{{ url_for('static', path='app.js') }}" defer></script>
   <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}">
 </head>
 <body>
@@ -13,6 +15,14 @@
     {% include "_menu.html" %}
   </header>
   {% block content %}{% endblock %}
+  {#- Filled by app.js, on wide screens only. #}
+  <dialog id="dialog">
+    <div class="dialog-top">
+      <h2></h2>
+      <button type="button" class="menu-button" data-close aria-label="Close">{{ icon("close") }}</button>
+    </div>
+    <div class="dialog-body"></div>
+  </dialog>
   {% include "_env_badge.html" %}
 </body>
 </html>

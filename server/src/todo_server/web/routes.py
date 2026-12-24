@@ -1,7 +1,7 @@
 """Web UI routes."""
 
 from contextlib import suppress
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Annotated, Any, Literal
 from urllib.parse import parse_qsl
 from uuid import UUID
@@ -21,14 +21,18 @@ from todo_server.models import (
     User,
     Waiting,
 )
+from todo_server.scheduling import first_occurrences
 from todo_server.services import tasks as task_service
 from todo_server.services.users import InvalidUserName, add_user
 from todo_server.typed_dates import read_typed_date, write_typed_date
 from todo_server.web.forms import fill_task_form, read_date, read_moment, read_task_form
 from todo_server.web.views import (
     TaskView,
+    WeekView,
+    describe_day,
     describe_notice,
     lay_out_timeline,
+    lay_out_week,
     next_days,
     view_history,
     view_task,
@@ -59,7 +63,13 @@ def _page(
     return request.app.state.templates.TemplateResponse(
         request,
         template,
-        {"current_user": user, "users": users, "theme": _theme(request), **context},
+        {
+            "current_user": user,
+            "users": users,
+            "theme": _theme(request),
+            "compact": _compact(request),
+            **context,
+        },
         status_code=status_code,
     )
 
@@ -71,6 +81,15 @@ def _theme_cookie(request: Request) -> str:
 def _theme(request: Request) -> str | None:
     theme = request.cookies.get(_theme_cookie(request))
     return theme if theme in THEMES else None
+
+
+def _view_cookie(request: Request) -> str:
+    return f"todo_view_{request.app.state.settings.channel}"
+
+
+def _compact(request: Request) -> bool:
+    """On a wide screen, show the list and the week together. Phones ignore it."""
+    return request.cookies.get(_view_cookie(request)) == "compact"
 
 
 def _local_now(user: User) -> datetime:
@@ -105,6 +124,18 @@ def _after(url: str, did: str, task_id: UUID) -> RedirectResponse:
     return RedirectResponse(f"{url}?did={did}&task={task_id}", status_code=303)
 
 
+def _week(request: Request, views: list[TaskView], now: datetime, tz: ZoneInfo) -> WeekView:
+    """The week from `?from=`, or from today."""
+    today = now.astimezone(tz).date()
+    try:
+        start = date.fromisoformat(request.query_params.get("from", ""))
+    except ValueError:
+        start = today
+    if start.year > 2999:
+        start = today
+    return lay_out_week(lay_out_timeline(views, now, tz), start, today)
+
+
 def _tasks_page(request: Request, user: User) -> HTMLResponse:
     now, tz = utc_now(), task_service.user_timezone(user)
     with request.app.state.db.unit_of_work() as uow:
@@ -134,6 +165,7 @@ def _tasks_page(request: Request, user: User) -> HTMLResponse:
         later_tasks=[view for view in dated if view.later],
         waiting_tasks=[view for view in views if view.waiting],
         done_tasks=done,
+        week=_week(request, active, now, tz) if _compact(request) else None,
         days=next_days((view.task for view in active), now, tz),
         today_date=now.astimezone(tz).date(),
     )
@@ -145,11 +177,13 @@ def _timeline_page(request: Request, user: User) -> HTMLResponse:
     with request.app.state.db.unit_of_work() as uow:
         tasks = task_service.list_tasks(uow, user, now=now)
     active = [task for task in tasks if task.status is TaskStatus.ACTIVE]
+    views = [_view(task, user, now) for task in active]
     return _page(
         request,
         "timeline.html",
         user,
-        stops=lay_out_timeline([_view(task, user, now) for task in active], now, tz),
+        stops=lay_out_timeline(views, now, tz),
+        week=_week(request, views, now, tz),
         notice=_notice(request, user, now),
         days=next_days(active, now, tz),
         today_date=now.astimezone(tz).date(),
@@ -206,9 +240,9 @@ def _task_page(
         with request.app.state.db.unit_of_work() as uow:
             task = task_service.get_task(uow, user, task_id, now=now)
             history = task_service.list_history(uow, user, task_id, now=now)
+            tasks = task_service.list_tasks(uow, user, now=now)
     except task_service.TaskNotFound:
         return RedirectResponse("/", status_code=303)
-    context.setdefault("values", fill_task_form(task_service.details_of(task, user)))
     return _page(
         request,
         "task.html",
@@ -222,7 +256,33 @@ def _task_page(
         local_now=f"{now.astimezone(tz):%Y-%m-%dT%H:%M}",
         view=_view(task, user, now),
         history=[view_history(entry, now, tz) for entry in history],
+        days=next_days((t for t in tasks if t.status is TaskStatus.ACTIVE), now, tz),
+        today_date=now.astimezone(tz).date(),
         **context,
+    )
+
+
+def _form_page(
+    request: Request,
+    user: User,
+    values: dict[str, str],
+    *,
+    task: Task | None = None,
+    error: str | None = None,
+) -> HTMLResponse:
+    """The form for a new task, or for changing `task`."""
+    someday = values.get("behaviour") == Behaviour.SOMEDAY
+    back = values.get("back") or request.query_params.get("back")
+    return _page(
+        request,
+        "task_form.html",
+        user,
+        status_code=422 if error else 200,
+        values=values,
+        task=task,
+        error=error,
+        back="timeline" if back == "timeline" else None,
+        list_url=_list_url(Behaviour.SOMEDAY if someday else Behaviour.ONCE),
     )
 
 
@@ -248,7 +308,7 @@ def projects(request: Request, user: CurrentUser) -> HTMLResponse:
 @router.get("/tasks/new", response_class=HTMLResponse)
 def new_task(request: Request, user: CurrentUser, kind: Behaviour = Behaviour.ONCE) -> HTMLResponse:
     values = fill_task_form(task_service.TaskDetails(title="", behaviour=kind))
-    return _page(request, "task_new.html", user, values=values)
+    return _form_page(request, user, values)
 
 
 @router.post("/tasks/new", response_model=None)
@@ -259,8 +319,8 @@ def create_task(request: Request, form: Form, user: CurrentUser) -> HTMLResponse
                 uow, user, read_task_form(form, now=_local_now(user)), now=utc_now()
             )
     except task_service.InvalidTask as error:
-        return _page(request, "task_new.html", user, status_code=422, values=form, error=str(error))
-    return _after(_list_url(task.behaviour), "added", task.id)
+        return _form_page(request, user, form, error=str(error))
+    return _after(_back_url(form, task.behaviour), "added", task.id)
 
 
 @router.get("/tasks/when")
@@ -270,6 +330,35 @@ def explain_typed_date(user: CurrentUser, when: str = "") -> PlainTextResponse:
         return PlainTextResponse(write_typed_date(*read_typed_date(when, _local_now(user))))
     except ValueError:
         return PlainTextResponse("")
+
+
+@router.get("/tasks/repeats")
+def explain_repeat(request: Request, user: CurrentUser) -> PlainTextResponse:
+    """The first few dates of the schedule on the form. Empty while it can't tell."""
+    now = _local_now(user)
+    try:
+        details = read_task_form(request.query_params, now=now)
+        if details.repeat_rule is None:
+            return PlainTextResponse("")
+        start = details.due_date or now.date()
+        dues = first_occurrences(details.repeat_rule, start, now, now.tzinfo, 3)
+    except (task_service.InvalidTask, ValueError, OverflowError):
+        return PlainTextResponse("")
+    days = [describe_day(due.at.astimezone(now.tzinfo).date(), now.date()) for due in dues]
+    return PlainTextResponse(", ".join(days))
+
+
+@router.get("/tasks/{task_id}/edit", response_model=None)
+def edit_form(
+    request: Request, user: CurrentUser, task_id: UUID
+) -> HTMLResponse | RedirectResponse:
+    try:
+        with request.app.state.db.unit_of_work() as uow:
+            task = task_service.get_task(uow, user, task_id, now=utc_now())
+    except task_service.TaskNotFound:
+        return RedirectResponse("/", status_code=303)
+    values = fill_task_form(task_service.details_of(task, user))
+    return _form_page(request, user, values, task=task)
 
 
 @router.get("/tasks/{task_id}", response_model=None)
@@ -293,9 +382,9 @@ def edit_task(
             current = task_service.details_of(task, user)
             details = read_task_form(form, now=_local_now(user), current=current)
             task_service.edit_task(uow, user, task_id, details, now=utc_now())
-            url = f"{_list_url(details.behaviour)}?did=saved&task={task_id}"
+            url = f"{_back_url(form, details.behaviour)}?did=saved&task={task_id}"
     except task_service.InvalidTask as error:
-        return _task_page(request, user, task_id, status_code=422, values=form, error=str(error))
+        return _form_page(request, user, form, task=task, error=str(error))
     return RedirectResponse(url, status_code=303)
 
 
@@ -531,4 +620,21 @@ def pick_theme(request: Request, form: Form) -> RedirectResponse:
         )
     else:
         response.delete_cookie(_theme_cookie(request))
+    return response
+
+
+@router.post("/settings/view")
+def pick_view(request: Request, form: Form) -> RedirectResponse:
+    """How wide screens are laid out. Remembered in this browser."""
+    response = RedirectResponse("/settings", status_code=303)
+    if form.get("view") == "compact":
+        response.set_cookie(
+            _view_cookie(request),
+            "compact",
+            max_age=COOKIE_MAX_AGE,
+            httponly=True,
+            samesite="lax",
+        )
+    else:
+        response.delete_cookie(_view_cookie(request))
     return response

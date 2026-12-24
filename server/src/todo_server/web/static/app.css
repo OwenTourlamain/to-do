@@ -214,75 +214,163 @@ body:has(.env-badge) .notice { bottom: calc(3.5rem + env(safe-area-inset-bottom,
   font-size: 0.9rem;
 }
 
-/* Task form */
+/* Forms */
 
-.task-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; justify-items: start; }
-.task-form label,
-.fields label { margin-top: 0.6rem; font-weight: 600; }
-.task-form > input,
-.task-form > textarea,
-.fields > input { width: 100%; }
-.task-form > button { margin-top: 1rem; }
-.due-fields { display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
-.due-fields > div { display: grid; gap: 0.4rem; align-content: start; }
-.when-field { flex: 1 0 100%; }
-.when-field > div { display: flex; gap: 0.5rem; max-width: 24rem; }
-.when-field > div > input { flex: 1; min-width: 0; }
-.calendar { position: relative; flex: none; display: grid; place-items: center; width: var(--tap); border: 1px solid var(--control-line); border-radius: var(--radius); overflow: hidden; }
+.task-form,
+.field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; align-content: start; }
+.task-form,
+.due-and-repeat { gap: 1rem; }
+.due-and-repeat { display: grid; grid-template-columns: minmax(0, 1fr); }
+.field > label { font-weight: 600; }
+.field output { color: var(--quiet); font-size: 0.9rem; }
+.field output:empty { display: none; }
+.with-button,
+.every { display: flex; gap: 0.5rem; align-items: center; }
+.with-button > input,
+.every select { flex: 1; min-width: 0; }
+.every input { width: 4.5rem; }
+.calendar { position: relative; flex: none; display: grid; place-items: center; width: var(--tap); height: var(--tap); border: 1px solid var(--control-line); border-radius: var(--radius); overflow: hidden; }
 .calendar .icon { width: 1.25rem; height: 1.25rem; }
 .calendar input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .calendar input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
 .calendar:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
-.when-field output { min-height: 1.5rem; color: var(--quiet); font-size: 0.9rem; }
-.kinds { width: 100%; margin: 0.6rem 0 0; padding: 0; border: 0; }
-.kinds legend { padding: 0; font-weight: 600; }
-.kinds label { display: flex; gap: 0.6rem; align-items: center; min-height: var(--tap); margin: 0; font-weight: 400; }
-.kinds small { display: block; color: var(--quiet); font-size: 0.85rem; }
-.repeat-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; }
-.repeat-fields > div { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-.repeat-fields input[type="number"],
-.due-fields input[type="number"] { width: 5rem; }
-/* Only show the fields that the chosen kind of task uses. */
-.task-form:not(:has([value="once"]:checked)) .for-once,
-.task-form:not(:has([value="recurring"]:checked)) .for-recurring,
-.task-form:not(:has([value="habit"]:checked)) .for-habit,
-.task-form:has([value="someday"]:checked) .for-task,
-.task-form:not(:has([value="someday"]:checked)) .for-someday,
-.task-form:not(:has([value="once"]:checked, [value="recurring"]:checked)) .for-dated { display: none; }
-.repeat-fields:not(:has([value="schedule"]:checked):has([name="repeat_unit"] option:nth-child(3):checked)) .for-weekly,
-.repeat-fields:not(:has([value="schedule"]:checked):has([name="repeat_unit"] option:nth-child(4):checked)) .for-monthly:not(.for-yearly),
-.repeat-fields:not(:has([value="schedule"]:checked):has([name="repeat_unit"] option:is(:nth-child(4), :nth-child(5)):checked)) .for-yearly,
-.repeat-fields:has([value="custom"]:checked) .not-custom { display: none; }
-.repeat-fields .weekdays { gap: 0 1rem; }
-.switches { display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
-.switches label,
-.weekdays label { display: flex; gap: 0.4rem; align-items: center; min-height: var(--tap); margin: 0; font-weight: 400; }
-.next-step-field { display: grid; gap: 0.4rem; width: 100%; }
+/* Radios and checkboxes that look like a row of buttons */
+.choices { display: flex; gap: 0.35rem; }
+.choices label { position: relative; flex: 1 1 auto; display: grid; place-items: center; min-height: var(--tap); padding: 0 0.25rem; border: 1px solid var(--control-line); border-radius: var(--radius); font-size: 0.9rem; text-align: center; cursor: pointer; }
+.choices input { position: absolute; opacity: 0; }
+.choices label:has(:checked) { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.choices label:has(:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
+.extras { display: flex; flex-wrap: wrap; justify-content: space-between; }
+.extras details { display: contents; }
+.extras summary { font-weight: 600; }
+.extras details > div { flex: 1 0 100%; display: grid; gap: 0.25rem; justify-items: start; padding: 0.5rem 1rem; border-radius: var(--radius); background: var(--panel); }
+.extras details:not([open]) > div { display: none; }
+.extras details::details-content { display: contents; }
+.extras details:not([open])::details-content { display: none; }
+.switch { display: flex; gap: 0.5rem; align-items: center; min-height: var(--tap); }
+.switch input[type="number"] { width: 4.5rem; }
+[data-part] > .task-form { margin-top: 0.75rem; }
+.form-end { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1.25rem; }
+.form-end .primary { min-width: 7rem; }
+.form-end form { margin-left: auto; }
+.form-end .danger { border-color: transparent; }
+.button { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0.5rem 0.75rem; border: 1px solid var(--control-line); border-radius: var(--radius); color: inherit; font-weight: 600; text-decoration: none; }
+.button:hover { border-color: var(--ink); }
+/* Only show the fields that go with the repeat that is picked. */
+.task-form:has([name="repeat_unit"] option:is([value=""], [value="custom"]):checked) .if-repeats,
+.task-form:not(:has([name="repeat_unit"] option[value=""]:checked)):has([value="routine"]:checked) .for-dated,
+.task-form:has([name="repeat_unit"] option[value="hours"]:checked) .for-schedule,
+.task-form:not(:has([value="schedule"]:checked):has([name="repeat_unit"] option[value="weeks"]:checked)) .for-weekly,
+.task-form:not(:has([value="schedule"]:checked):has([name="repeat_unit"] option[value="months"]:checked)) .for-monthly { display: none; }
 
-/* A task's own page */
+/* A task's details */
 
 .back { margin: 0; }
 .back a { display: inline-block; padding: 0.5rem 0; }
-.summary { margin: 0; color: var(--quiet); }
-.summary.due--overdue { color: var(--late); }
-p.elapsed { margin: 0; font-size: 1.5rem; font-weight: 600; }
-.next-step { margin: 0.5rem 0; }
+.details-top { display: flex; gap: 1rem; align-items: center; justify-content: space-between; }
+.details .sub { margin: 0; }
+.details .text { margin: 0.25rem 0; white-space: pre-line; overflow-wrap: anywhere; }
+.details section > p { margin: 0.25rem 0; }
+.details .move { max-width: 34rem; margin-top: 0.5rem; }
+.progress { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; margin-top: 0.5rem; }
+.progress .actions { margin: 0; }
+.progress input { display: block; width: 100%; margin-top: 0.25rem; }
 .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 1rem 0; }
 .actions p { margin: 0; }
-.actions textarea { width: 100%; }
-.actions > .when { flex: 1 0 100%; font-size: 1rem; }
-.actions > .when input { display: block; width: 100%; color: var(--ink); }
-.earlier-fields { flex: 1 0 100%; }
-.fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; }
-.fields p { margin-top: 0.6rem; font-weight: 600; }
+.earlier-fields { margin-top: 1.25rem; }
+.earlier-fields summary,
+.hold summary { font-weight: 600; }
+.fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; margin-bottom: 1rem; }
+.fields p { margin: 0.6rem 0 0; }
 .ago { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.hold { margin: 0 0 1rem; }
 
 .history { list-style: none; margin: 0; padding: 0; }
 .history li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
 .history li > div { min-width: 0; overflow-wrap: anywhere; }
 .history p { margin: 0.25rem 0 0; white-space: pre-line; }
-.delete-task { margin-top: 2rem; }
+
+/* Seven days side by side */
+
+.wide { display: none; }
+.week-top { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.75rem; }
+.week-top h2 { flex: 1; margin: 0; }
+.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.5rem; }
+.day { display: flex; flex-direction: column; gap: 0.5rem; min-height: 60vh; padding: 0.5rem; border: 1.5px solid transparent; border-radius: var(--radius); background: var(--panel); }
+.day h3 { margin: 0.25rem; font-size: 0.95rem; }
+.day.drop { border-color: var(--accent); }
+.card { display: block; padding: 0.5rem 0.6rem; border: 1px solid var(--line); border-radius: 0.5rem; background: var(--paper); color: inherit; font-size: 0.9rem; line-height: 1.3; text-decoration: none; overflow-wrap: anywhere; }
+.card:hover { border-color: var(--accent); }
+.card--fixed { border-color: var(--fixed); }
+.card .sub { margin-top: 0.2rem; font-size: 0.8rem; }
+.card .label { max-width: none; font-size: 0.8rem; }
+[draggable="true"] { cursor: grab; }
+.dragged { opacity: 0.45; }
+.late-title { margin: 0 0 0.5rem; color: var(--late); }
+.late-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.75rem; margin-bottom: 1.5rem; }
+
+/* Pop-up for forms, and for tasks where there is no room beside the list */
+
+#dialog { width: min(36rem, calc(100vw - 2rem)); max-height: calc(100dvh - 4rem); padding: 1.25rem 1.5rem 1.5rem; border: 0; border-radius: 1rem; background: var(--paper); color: var(--ink); box-shadow: 0 1rem 3rem rgb(0 0 0 / 0.35); }
+#dialog::backdrop { background: rgb(0 0 0 / 0.45); }
+.dialog-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.5rem; }
+.dialog-top h2 { margin: 0; font-size: 1.35rem; }
+.dialog-top:has(h2:empty) { float: right; margin: 0; }
+#dialog .project-columns { display: block; }
+
+/* Wide screens. The width is also in app.js. */
+
+@media (min-width: 64rem) {
+  body { max-width: none; margin: 0; padding: 1.25rem 2rem 5rem calc(14rem + 2rem); }
+  .top > .menu-button,
+  #menu > .menu-button { display: none; }
+  .wide { display: block; }
+  .timeline { display: none; }
+  main { max-width: 44rem; }
+  main:has(.week, .details--project) { max-width: none; }
+  .due-and-repeat { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .task-form:not(:has([name="repeat_unit"] option[value=""]:checked)) .due-and-repeat { grid-template-columns: minmax(0, 1fr); }
+  .project-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2.5rem; }
+
+  /* The menu stays open on the left */
+  #menu { inset: 0 auto 0 0; display: flex; flex-direction: column; gap: 0.25rem; width: 14rem; padding: 1.25rem 0.75rem 4rem; translate: none; transition: none; }
+  #menu a { min-height: var(--tap); padding: 0 0.75rem; border-radius: var(--radius); font-size: 1rem; }
+  #menu a:hover { background: var(--line); text-decoration: none; }
+  #menu a[aria-current] { background: var(--paper); box-shadow: inset 3px 0 var(--accent); text-decoration: none; }
+  #menu .new { order: 1; justify-content: start; gap: 0.6rem; margin: auto 0 0; border: 0; background: none; color: inherit; }
+  .user-picker { order: 2; margin: 0; padding: 0 0.75rem; }
+
+  /* A list with something beside it */
+  body:has(> #pane, > #week) { display: grid; grid-template-columns: clamp(19rem, 36%, 27rem) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 1.5rem; min-height: 100vh; padding-right: 0; padding-bottom: 0; }
+  body:has(> #pane, > #week) > main { padding-bottom: 5rem; }
+  #pane,
+  body > #week { grid-column: 2; grid-row: 1 / span 2; position: sticky; top: 0; height: 100vh; margin-top: -1.25rem; padding: 1.75rem 2.5rem 5rem; border-left: 1px solid var(--line); overflow-y: auto; scrollbar-width: thin; }
+  #pane .details:not(.details--project) { max-width: 40rem; }
+  #pane .details-top h1 { margin: 0; }
+  .task summary { padding: 0.5rem 0.6rem; }
+  .task.open,
+  .project.open { border-color: transparent; border-radius: var(--radius); background: var(--panel); outline: 1.5px solid var(--accent); }
+  .project { padding: 0.75rem 0.6rem; }
+  .project:has([data-open]) { position: relative; }
+  .project [data-open]::after { position: absolute; inset: 0; content: ""; }
+  .project .title { font-size: 1rem; text-decoration: none; }
+  body:has(> #pane) .project .left-off { -webkit-line-clamp: 1; }
+  body:has(> #pane) .project .left-off + .left-off { display: none; }
+  .notice { margin-left: calc(14rem + 2rem); }
+
+  /* Compact: the menu is a bar along the top, and the list and week share the page */
+  [data-view="compact"] body { padding: 4.25rem 1.5rem 5rem; }
+  [data-view="compact"] body:has(> #pane, > #week) { padding: 4.25rem 0 0 1.5rem; }
+  [data-view="compact"] #menu { inset: 0 0 auto; flex-direction: row; align-items: center; width: auto; height: 3.25rem; padding: 0 1.5rem; border-bottom: 1px solid var(--line); }
+  [data-view="compact"] #menu .new { margin: 0 0 0 auto; }
+  [data-view="compact"] .user-picker { display: flex; align-items: center; padding: 0; }
+  [data-view="compact"] #menu a[aria-current] { box-shadow: inset 0 -3px var(--accent); }
+  [data-view="compact"] .day { min-height: calc(100vh - 10rem); }
+  [data-view="compact"] .to-timeline { display: none !important; }
+  [data-view="compact"] .top:not(:has(.back)) h1 { font-size: 1.25rem; }
+  [data-view="compact"] :is(#pane, #week) { top: 3.25rem; height: calc(100vh - 3.25rem); margin-top: -1rem; padding: 1.25rem 1.5rem 4rem; }
+  [data-view="compact"] .task summary { min-height: 2.75rem; padding-block: 0.3rem; }
+  [data-view="compact"] .notice { margin-left: 1.5rem; }
+}
 
 /* Environment badge (dev/edge only) */
 

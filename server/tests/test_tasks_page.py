@@ -29,7 +29,7 @@ def test_add_complete_reopen_delete(client: TestClient) -> None:
     html = client.post(f"/tasks/{task_id}/complete").text
     assert titles(open_tasks(html)) == []
     assert titles(group(html, "done")) == ["Post letter"]
-    assert '<span id="done-count">1</span>' in html
+    assert '<span id="done-count" data-live>1</span>' in html
     with client.app.state.db.unit_of_work() as uow:
         [entry] = uow.completions.list_for_task(UUID(task_id))
     assert entry.source is CompletionSource.WEB
@@ -96,7 +96,7 @@ def test_done_can_be_undone_from_the_list(client: TestClient) -> None:
 
 
 def test_undo_puts_a_repeating_task_back(client: TestClient) -> None:
-    form = {"title": "Bins", "behaviour": "recurring", "repeat_count": "1", "repeat_unit": "weeks"}
+    form = {"title": "Bins", "repeat_count": "1", "repeat_unit": "weeks"}
     html = client.post("/tasks/new", data=form).text
     due = html.split('name="due" value="')[1].split('"')[0]
     [task] = client.get("/api/v1/tasks").json()
@@ -135,9 +135,9 @@ def test_routines_and_repeats_done_today_are_listed(client: TestClient) -> None:
         "/tasks/new",
         data={
             "title": "Litter",
-            "behaviour": "habit",
-            "target_count": "24",
-            "target_unit": "hours",
+            "repeat_mode": "routine",
+            "repeat_count": "24",
+            "repeat_unit": "hours",
         },
     )
     [task] = client.get("/api/v1/tasks").json()
@@ -153,9 +153,9 @@ def test_done_some_hours_ago(client: TestClient) -> None:
         "/tasks/new",
         data={
             "title": "Litter",
-            "behaviour": "habit",
-            "target_count": "24",
-            "target_unit": "hours",
+            "repeat_mode": "routine",
+            "repeat_count": "24",
+            "repeat_unit": "hours",
         },
     )
     [task] = client.get("/api/v1/tasks").json()
@@ -169,7 +169,6 @@ def test_done_some_hours_ago(client: TestClient) -> None:
 def test_a_monthly_bill_needs_its_first_date(client: TestClient) -> None:
     form = {
         "title": "Gas",
-        "behaviour": "recurring",
         "repeat_mode": "schedule",
         "repeat_count": "1",
     }

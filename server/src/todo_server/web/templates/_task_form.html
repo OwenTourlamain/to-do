@@ -1,86 +1,84 @@
-{#- The fields that describe a task, shared by the new and edit pages. `values` holds their text. -#}
+{#- The fields of a task or a project, for the new and edit pages. `values` holds their text.
+    Styles hide the fields that don't apply to the repeat that is picked. -#}
 {%- from "_icons.html" import icon %}
+{%- set project = values.behaviour == "someday" %}
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-<label for="title">Title</label>
-<input id="title" name="title" value="{{ values.title }}" maxlength="500" pattern=".*\S.*" title="Enter a title" autocomplete="off" required>
-
-<fieldset class="kinds">
-  <legend>Kind</legend>
-  {% for value, name, about in [
-    ("once", "One-off", "Once, with or without a date"),
-    ("recurring", "Repeating", "Due again on set dates, or a while after last done"),
-    ("habit", habit_name, "Never due, tracks time since last done"),
-    ("someday", "Project", "No due date, has a progress log"),
-  ] %}
-  <label><input type="radio" name="behaviour" value="{{ value }}"{% if values.behaviour == value %} checked{% endif %}> <span>{{ name }} <small>{{ about }}</small></span></label>
-  {% endfor %}
-</fieldset>
-
-{% macro interval(name) %}
-<input id="{{ name }}-count" type="number" name="{{ name }}_count" value="{{ values[name ~ '_count'] }}" min="1" max="999">
-<select name="{{ name }}_unit" aria-label="Unit">
-  {% for unit in ["hours", "days", "weeks", "months", "years"] %}
-  <option{% if values[name ~ "_unit"] == unit %} selected{% endif %}>{{ unit }}</option>
-  {% endfor %}
-</select>
-{% endmacro %}
-
-<div class="repeat-fields for-recurring">
-  <label for="repeat-count">Repeats</label>
-  <div>
-    <span class="not-custom">{{ interval("repeat") }}</span>
-    <select name="repeat_mode" aria-label="How it repeats">
-      <option value="after"{% if values.repeat_mode == "after" %} selected{% endif %}>after last done</option>
-      <option value="schedule"{% if values.repeat_mode == "schedule" %} selected{% endif %}>on set days or dates</option>
-      {% if values.repeat_mode == "custom" %}<option value="custom" selected>on a custom schedule</option>{% endif %}
-    </select>
-    {% if values.repeat_mode == "custom" %}<input type="hidden" name="custom_rule" value="{{ values.custom_rule }}">{% endif %}
-  </div>
-  <div class="weekdays for-weekly">
-    {% for day, name in [("MO", "Mon"), ("TU", "Tue"), ("WE", "Wed"), ("TH", "Thu"), ("FR", "Fri"), ("SA", "Sat"), ("SU", "Sun")] %}
-    <label><input type="checkbox" name="day_{{ day }}"{% if values["day_" ~ day] %} checked{% endif %}> {{ name }}</label>
-    {% endfor %}
-  </div>
-  <select class="for-monthly" name="month_by" aria-label="Day of the month">
-    <option value="date">on the same date, like the 14th</option>
-    <option value="weekday"{% if values.month_by == "weekday" %} selected{% endif %}>on the same weekday, like the second Tuesday</option>
-  </select>
-  <p class="hint for-monthly for-yearly">Uses the day of the date below.</p>
+{% if project %}<input type="hidden" name="behaviour" value="someday">{% endif %}
+{% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+<div class="field">
+  <label for="title">Title</label>
+  <input id="title" name="title" value="{{ values.title }}" maxlength="500" pattern=".*\S.*" title="Enter a title" autocomplete="off" required{% if not task %} autofocus{% endif %}>
 </div>
 
-<div class="repeat-fields for-habit">
-  <label for="target-count">Every</label>
-  <div>{{ interval("target") }}</div>
-</div>
-
-<div class="for-someday next-step-field">
-  <label for="next-step">Next step (optional)</label>
+{% if project %}
+<div class="field">
+  <label for="next-step">Next step</label>
   <input id="next-step" name="next_step" value="{{ values.next_step }}" maxlength="500" autocomplete="off">
 </div>
-
-<div class="due-fields for-dated">
-  <div class="when-field">
-    <label for="when"><span class="for-recurring">Next due</span><span class="for-once">Due (optional)</span></label>
-    <div>
+{% else %}
+<div class="due-and-repeat">
+  <div class="field for-dated">
+    <label for="when">Due</label>
+    <div class="with-button">
       <input id="when" name="when" value="{{ values.when }}" placeholder="tomorrow 4pm" maxlength="100" autocomplete="off" autocapitalize="none" aria-describedby="when-means"
              hx-get="/tasks/when" hx-trigger="input changed delay:300ms, picked" hx-target="#when-means" hx-sync="this:replace">
       {#- A date picker under a calendar icon. It fills in the text, and keeps a time already there. #}
       <span class="calendar">{{ icon("calendar") }}<input type="date" aria-label="Pick a date"
-        onchange="if (this.value) { const when = document.getElementById('when'); const time = when.value.match(/\d{1,2}([:.]\d\d)? ?[ap]m|\d{1,2}:\d\d|noon/i); when.value = this.value + (time ? ' ' + time[0] : ''); when.dispatchEvent(new Event('picked')); }"></span>
+        onchange="if (this.value) { const when = document.getElementById('when'); const time = when.value.match(/\d{1,2}([:.]\d\d)? ?[ap]m|\d{1,2}:\d\d|noon/i); when.value = this.value + (time ? ' ' + time[0] : ''); when.dispatchEvent(new Event('picked', {bubbles: true})); }"></span>
     </div>
     <output id="when-means" for="when"></output>
   </div>
-  <div>
-    <label for="show-days-before">Show early (optional)</label>
-    <div><input id="show-days-before" type="number" name="show_days_before" value="{{ values.show_days_before }}" min="1" max="365"> days before</div>
+
+  <div class="field repeat-fields">
+    <label for="repeat-unit">Repeat</label>
+    <div class="every">
+      <span class="if-repeats">Every</span>
+      <input class="if-repeats" type="number" name="repeat_count" value="{{ values.repeat_count }}" min="1" max="999" aria-label="How many">
+      <select id="repeat-unit" name="repeat_unit" onchange="if (this.value === 'hours') { const set = this.form.querySelector('[value=schedule]'); if (set.checked) this.form.querySelector('[value=after]').checked = true; }">
+        <option value="">Never</option>
+        {% for unit in ["hours", "days", "weeks", "months", "years"] %}
+        <option value="{{ unit }}"{% if values.repeat_unit == unit %} selected{% endif %}>{{ unit | capitalize }}</option>
+        {% endfor %}
+        {% if values.custom_rule and values.repeat_unit == "custom" %}<option value="custom" selected>Custom schedule</option>{% endif %}
+      </select>
+      {% if values.repeat_unit == "custom" %}<input type="hidden" name="custom_rule" value="{{ values.custom_rule }}">{% endif %}
+    </div>
+    <div class="choices if-repeats" role="radiogroup" aria-label="How it repeats">
+      {% for value, name in [("schedule", "Set days"), ("after", "After last done"), ("routine", habit_name)] %}
+      <label class="for-{{ value }}"><input type="radio" name="repeat_mode" value="{{ value }}"{% if values.repeat_mode == value %} checked{% endif %}> {{ name }}</label>
+      {% endfor %}
+    </div>
+    <div class="choices for-weekly" role="group" aria-label="Days">
+      {% for day, name in [("MO", "Mon"), ("TU", "Tue"), ("WE", "Wed"), ("TH", "Thu"), ("FR", "Fri"), ("SA", "Sat"), ("SU", "Sun")] %}
+      <label><input type="checkbox" name="day_{{ day }}"{% if values["day_" ~ day] %} checked{% endif %}> {{ name }}</label>
+      {% endfor %}
+    </div>
+    <select class="for-monthly" name="month_by" aria-label="Day of the month">
+      <option value="date">Same date, like the 14th</option>
+      <option value="weekday"{% if values.month_by == "weekday" %} selected{% endif %}>Same weekday, like the second Tuesday</option>
+    </select>
+    <output class="if-repeats" hx-get="/tasks/repeats" hx-include="#when, .repeat-fields" hx-sync="this:replace"
+            hx-trigger="load, change from:closest form delay:50ms, input from:closest form delay:300ms, picked from:closest form"></output>
   </div>
 </div>
+{% endif %}
 
-<div class="switches for-task">
-  <label><input type="checkbox" name="important"{% if values.important %} checked{% endif %}> Important</label>
-  <label class="for-dated"><input type="checkbox" name="fixed_date"{% if values.fixed_date %} checked{% endif %}> Fixed date</label>
+<div class="field">
+  <label for="notes">Notes</label>
+  <textarea id="notes" name="notes" rows="{{ 10 if project else 4 }}" maxlength="20000">
+{{ values.notes }}</textarea>
 </div>
 
-<label for="notes">Notes</label>
-<textarea id="notes" name="notes" rows="5" maxlength="20000">
-{{ values.notes }}</textarea>
+{% if not project %}
+<div class="extras">
+  <label class="switch"><input type="checkbox" name="important"{% if values.important %} checked{% endif %}> Important</label>
+  <details{% if values.fixed_date or values.show_days_before %} open{% endif %}>
+    <summary>More</summary>
+    <div>
+      <label class="switch for-dated"><input type="checkbox" name="fixed_date"{% if values.fixed_date %} checked{% endif %}> Fixed date</label>
+      <label class="switch for-dated">Show <input type="number" name="show_days_before" value="{{ values.show_days_before }}" min="1" max="365"> days early</label>
+      {% if task %}<button name="behaviour" value="someday">Change to a project</button>{% endif %}
+    </div>
+  </details>
+</div>
+{% endif %}

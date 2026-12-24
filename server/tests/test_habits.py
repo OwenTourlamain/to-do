@@ -84,9 +84,9 @@ def test_changing_kind_drops_what_no_longer_applies(client: TestClient) -> None:
 def test_pages(client: TestClient) -> None:
     form = {
         "title": "Stretch",
-        "behaviour": "habit",
-        "target_count": "1",
-        "target_unit": "days",
+        "repeat_mode": "routine",
+        "repeat_count": "1",
+        "repeat_unit": "days",
         "when": "2026-07-01",  # hidden for a habit, so ignored
     }
     assert ">Not done yet</span>" in client.post("/tasks/new", data=form).text

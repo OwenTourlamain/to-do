@@ -3,17 +3,18 @@
 {% block top %}<h1>Projects</h1>{% endblock %}
 {% block content %}
   <main>
+    <div id="now" data-live>
     <ul class="projects" id="projects">
       {% for view in projects %}
       <li class="project">
-        <a class="title" href="/tasks/{{ view.task.id }}">{{ view.task.title }}</a>
+        <a class="title" href="/tasks/{{ view.task.id }}" data-open="{{ view.task.id }}">{{ view.task.title }}</a>
         {% if view.task.next_step %}<p class="next-step"><strong>Next:</strong> {{ view.task.next_step }}</p>{% endif %}
         {% if view.latest %}<p class="left-off"><strong>{{ view.latest.when }}:</strong> {{ view.latest.entry.note or view.latest.what }}</p>
         {% else %}<p class="left-off">Not started yet</p>{% endif %}
         {% if view.task.notes %}<p class="left-off">{{ view.task.notes }}</p>{% endif %}
       </li>
       {% else %}
-      <li class="hint">No projects. <a href="/tasks/new?kind=someday">New project</a></li>
+      <li class="hint">No projects. <a data-dialog href="/tasks/new?kind=someday">New project</a></li>
       {% endfor %}
     </ul>
 
@@ -23,13 +24,15 @@
       <ul class="projects">
         {% for view in views %}
         <li class="project">
-          <a class="title" href="/tasks/{{ view.task.id }}">{{ view.task.title }}</a>
+          <a class="title" href="/tasks/{{ view.task.id }}" data-open="{{ view.task.id }}">{{ view.task.title }}</a>
           {% if view.waiting %}<p class="left-off">{{ view.waiting }}</p>{% endif %}
         </li>
         {% endfor %}
       </ul>
     </details>
     {% endfor %}
+    </div>
     {% include "_notice.html" %}
   </main>
+  <aside id="pane" aria-label="Project"></aside>
 {% endblock %}

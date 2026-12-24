@@ -15,7 +15,7 @@
       <button name="undo" value="1" aria-label="Undo {{ notice.task.title }}">Undo</button>
     </form>
     {% elif notice.did in ("added", "saved") %}
-    <a href="/tasks/{{ notice.task.id }}" hx-boost="false" aria-label="Edit {{ notice.task.title }}">Edit</a>
+    <a href="/tasks/{{ notice.task.id }}/edit" data-dialog hx-boost="false" aria-label="Edit {{ notice.task.title }}">Edit</a>
     {% endif %}
   </div>
   {% endif %}

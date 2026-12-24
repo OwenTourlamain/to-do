@@ -20,14 +20,19 @@ UNCLEAR_DATE = 'Enter a due date like "tomorrow 4pm", "Fri" or "28 Dec".'
 def read_task_form(
     form: Mapping[str, str], *, now: datetime, current: TaskDetails | None = None
 ) -> TaskDetails:
-    """Fields that the chosen kind of task doesn't use are hidden on the form, so ignore them.
+    """The kind of task follows from how it repeats, except for projects, which have their own form.
+
+    Fields that the kind doesn't use are hidden on the form, so ignore them.
 
     `now` is the user's local time. `current` is what the form was filled in from, when editing.
     """
-    try:
-        behaviour = Behaviour(form.get("behaviour", Behaviour.ONCE))
-    except ValueError as error:
-        raise InvalidTask("Choose a kind of task.") from error
+    unit, mode = form.get("repeat_unit"), form.get("repeat_mode", "after")
+    if form.get("behaviour") == Behaviour.SOMEDAY:
+        behaviour = Behaviour.SOMEDAY
+    elif not unit:
+        behaviour = Behaviour.ONCE
+    else:
+        behaviour = Behaviour.HABIT if mode == "routine" else Behaviour.RECURRING
     due_date = due_time = show_days_before = None
     fixed_date = False
     if behaviour in (Behaviour.ONCE, Behaviour.RECURRING):
@@ -40,10 +45,12 @@ def read_task_form(
         fixed_date = bool(form.get("fixed_date"))
     repeat_after = repeat_rule = None
     if behaviour is Behaviour.RECURRING:
-        if form.get("repeat_mode", "after") == "after":
-            repeat_after = _interval(form, "repeat")
+        if unit == "custom":
+            repeat_rule = form.get("custom_rule", "")
+        elif mode == "after":
+            repeat_after = _interval(form)
         else:
-            if due_date is None and form.get("repeat_unit") in ("months", "years"):
+            if due_date is None and unit in ("months", "years"):
                 raise InvalidTask("Choose the first date, so it repeats on the right day.")
             repeat_rule = _rule(form, due_date or now.date(), current)
     return TaskDetails(
@@ -56,7 +63,7 @@ def read_task_form(
         repeat_after=repeat_after,
         repeat_rule=repeat_rule,
         next_step=form.get("next_step") if behaviour is Behaviour.SOMEDAY else None,
-        target_interval=_interval(form, "target") if behaviour is Behaviour.HABIT else None,
+        target_interval=_interval(form) if behaviour is Behaviour.HABIT else None,
         important=bool(form.get("important")) and behaviour is not Behaviour.SOMEDAY,
         fixed_date=fixed_date,
     )
@@ -72,8 +79,6 @@ def _days(text: str | None) -> int | None:
 
 
 def _rule(form: Mapping[str, str], start: date, current: TaskDetails | None) -> str:
-    if form.get("repeat_mode") == "custom":
-        return form.get("custom_rule", "")
     # A rule for the 31st shows its next date, which may be the 30th, so making the rule
     # again from an untouched form could change it.
     if current and current.repeat_rule:
@@ -81,7 +86,7 @@ def _rule(form: Mapping[str, str], start: date, current: TaskDetails | None) -> 
         same = all(form.get(name, "") == shown.get(name, "") for name in _RULE_FIELDS)
         if same and start == current.due_date:
             return current.repeat_rule
-    every = Interval.parse(_interval(form, "repeat"))
+    every = Interval.parse(_interval(form))
     try:
         return build_rule(every, form, start)
     except ValueError as error:
@@ -98,17 +103,17 @@ def read_moment(form: Mapping[str, str], name: str, tz: ZoneInfo) -> datetime | 
 
 
 def fill_task_form(details: TaskDetails) -> dict[str, str]:
-    repeat = Interval.parse(details.repeat_after or "P1W")
-    fields = {
-        "repeat_mode": "after",
-        "repeat_count": str(repeat.count),
-        "repeat_unit": str(repeat.unit),
-    }
-    if details.repeat_rule:
-        known = fill_rule(details.repeat_rule)
-        fields |= {"repeat_mode": "schedule"} | known if known else {"repeat_mode": "custom"}
+    fields = {"repeat_mode": "schedule", "repeat_count": "1", "repeat_unit": ""}
+    if interval := details.repeat_after or details.target_interval:
+        every = Interval.parse(interval)
+        fields |= {
+            "repeat_mode": "after" if details.repeat_after else "routine",
+            "repeat_count": str(every.count),
+            "repeat_unit": str(every.unit),
+        }
+    elif details.repeat_rule:
+        fields |= fill_rule(details.repeat_rule) or {"repeat_unit": "custom"}
         fields["custom_rule"] = details.repeat_rule
-    target = Interval.parse(details.target_interval or "P1D")
     return fields | {
         "title": details.title,
         "notes": details.notes or "",
@@ -118,15 +123,13 @@ def fill_task_form(details: TaskDetails) -> dict[str, str]:
         "show_days_before": str(details.show_days_before or ""),
         "important": "on" if details.important else "",
         "fixed_date": "on" if details.fixed_date else "",
-        "target_count": str(target.count),
-        "target_unit": target.unit,
     }
 
 
-def _interval(form: Mapping[str, str], prefix: str) -> str:
+def _interval(form: Mapping[str, str]) -> str:
     try:
-        count = int(form.get(f"{prefix}_count", ""))
-        return str(Interval(count, IntervalUnit(form.get(f"{prefix}_unit", ""))))
+        count = int(form.get("repeat_count", ""))
+        return str(Interval(count, IntervalUnit(form.get("repeat_unit", ""))))
     except ValueError as error:
         raise InvalidTask("Choose how often: a whole number from 1 to 999.") from error
 

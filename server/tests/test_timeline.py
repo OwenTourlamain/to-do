@@ -50,7 +50,7 @@ def test_everything_with_a_day_in_order(client: TestClient) -> None:
     assert (tomorrow[0], sorted(tomorrow[1][:2])) == ("Tomorrow", ["All day", "Just done"])
     assert tomorrow[1][2:] == ["Early", "Evening"]
     assert ">08:00</span>" in html and ">9 days late</span>" in html
-    assert '<a href="/timeline" aria-current="page">' in html
+    assert '<a class="to-timeline" href="/timeline" aria-current="page">' in html
 
 
 def test_empty(client: TestClient) -> None:

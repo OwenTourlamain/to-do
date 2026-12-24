@@ -93,7 +93,7 @@ def test_add_and_edit_through_the_pages(client: TestClient) -> None:
     assert "Thu 2 Jan 2020, 07:30" in html
     [task] = client.get(TASKS).json()
 
-    html = client.get(f"/tasks/{task['id']}").text
+    html = client.get(f"/tasks/{task['id']}/edit").text
     assert 'name="when" value="Thu 2 Jan 2020, 07:30"' in html
     assert "a &lt;b&gt;\nc</textarea>" in html
 

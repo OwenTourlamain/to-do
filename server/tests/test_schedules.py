@@ -142,7 +142,7 @@ def test_form_rules(interval: str, form: dict[str, str], start: str, rule: str, 
 
 
 def _form(**fields: str) -> dict[str, str]:
-    defaults = {"title": "Bins", "behaviour": "recurring", "repeat_mode": "schedule"}
+    defaults = {"title": "Bins", "repeat_mode": "schedule"}
     return defaults | {"repeat_count": "1", "repeat_unit": "weeks"} | fields
 
 
@@ -152,7 +152,7 @@ def test_add_and_complete_through_the_pages(client: TestClient) -> None:
     form = _form(when=tomorrow.isoformat(), **{f"day_{day}": "on"})
     assert "Every week on" in client.post("/tasks/new", data=form).text
     [task] = client.get(TASKS).json()
-    assert f'name="day_{day}" checked' in client.get(f"/tasks/{task['id']}").text
+    assert f'name="day_{day}" checked' in client.get(f"/tasks/{task['id']}/edit").text
     client.post(f"/tasks/{task['id']}/complete")
     [moved] = client.get(TASKS).json()
     assert moved["next_due"][:10] >= (tomorrow + timedelta(days=6)).isoformat()
@@ -173,11 +173,11 @@ def test_saving_the_form_in_a_short_month_keeps_the_31st(client: TestClient) -> 
 
 def test_the_form_keeps_a_custom_rule(client: TestClient) -> None:
     task = _create(client, repeat_rule="FREQ=DAILY;BYHOUR=8,21", due_date=FAR)
-    html = client.get(f"/tasks/{task['id']}").text
+    html = client.get(f"/tasks/{task['id']}/edit").text
     assert 'name="custom_rule" value="FREQ=DAILY;BYHOUR=8,21"' in html
     form = _form(
         title="Teeth",
-        repeat_mode="custom",
+        repeat_unit="custom",
         custom_rule="FREQ=DAILY;BYHOUR=8,21",
         when=f"{FAR} 08:00",
     )

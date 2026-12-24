@@ -34,6 +34,7 @@ class TaskView:
     last_done: str | None  # for habits: how long ago
     target: str | None  # for habits: how often
     skip_to: str | None  # for repeating tasks: the day of the turn after this one
+    movable: bool  # to another day
     stale: bool
     waiting: str | None
     latest: "HistoryView | None" = None  # the last entry in a project's log
@@ -64,6 +65,7 @@ def view_task(
         last_done=last_done,
         target=_describe_target(task),
         skip_to=_describe_turn_after(task, now, tz),
+        movable=task.behaviour in (Behaviour.ONCE, Behaviour.RECURRING) and not task.fixed_date,
         stale=stale,
         waiting=_describe_waiting(task, today, tz),
         latest=view_history(latest, now, tz) if latest else None,
@@ -212,6 +214,7 @@ class Stop:
     name: str
     views: list[TaskView]
     late: bool = False
+    day: date | None = None
 
 
 def lay_out_timeline(views: Iterable[TaskView], now: datetime, tz: ZoneInfo) -> list[Stop]:
@@ -238,8 +241,40 @@ def lay_out_timeline(views: Iterable[TaskView], now: datetime, tz: ZoneInfo) -> 
     stops = [Stop(name="Late", views=late, late=True)] if late else []
     for day, found in sorted(days.items()):
         found.sort(key=lambda pair: (not pair[0].all_day, pair[0].at))
-        stops.append(Stop(name=describe_day(day, today), views=[view for _, view in found]))
+        stops.append(
+            Stop(name=describe_day(day, today), views=[view for _, view in found], day=day)
+        )
     return stops
+
+
+@dataclass(frozen=True, kw_only=True)
+class WeekView:
+    """Seven days of the timeline side by side, and the weeks to either side of them."""
+
+    name: str
+    days: list[Stop]
+    before: date | None  # none, as nothing is due before today: it is late instead
+    after: date
+
+
+def lay_out_week(stops: Iterable[Stop], start: date, today: date) -> WeekView:
+    start = max(start, today)
+    found = {stop.day: stop.views for stop in stops}
+    days = [start + timedelta(days=ahead) for ahead in range(7)]
+    first = f"{start.day}" if start.month == days[-1].month else f"{start.day} {start:%B}"
+    return WeekView(
+        name=f"{first} to {days[-1].day} {days[-1]:%B}",
+        days=[
+            Stop(
+                name="Today" if day == today else f"{day:%a} {day.day}",
+                views=found.get(day, []),
+                day=day,
+            )
+            for day in days
+        ],
+        before=max(start - timedelta(days=7), today) if start > today else None,
+        after=start + timedelta(days=7),
+    )
 
 
 def _next_time(view: TaskView, now: datetime, tz: ZoneInfo) -> Due | None:

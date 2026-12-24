@@ -117,7 +117,6 @@ def test_a_task_due_after_so_many_hours_can_be_saved_unchanged(client: TestClien
 def test_pages(client: TestClient) -> None:
     form = {
         "title": "Water plants",
-        "behaviour": "recurring",
         "repeat_count": "3",
         "repeat_unit": "days",
         "when": "2020-01-02",
@@ -144,7 +143,7 @@ def test_pages(client: TestClient) -> None:
 
 @pytest.mark.parametrize("count", ["", "0", "1000", "x"])
 def test_bad_interval_on_the_form_is_explained(client: TestClient, count: str) -> None:
-    form = {"title": "x", "behaviour": "recurring", "repeat_count": count, "repeat_unit": "days"}
+    form = {"title": "x", "repeat_count": count, "repeat_unit": "days"}
     response = client.post("/tasks/new", data=form)
     assert response.status_code == 422
     assert "Choose how often" in response.text

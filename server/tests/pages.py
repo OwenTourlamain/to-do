@@ -15,7 +15,7 @@ def open_tasks(html: str) -> str:
 def group(html: str, name: str) -> str:
     """The rows of one group on the main list, or of one folded list."""
     found = re.search(
-        rf'<ul class="[\w-]+" (?:data-group="{name}"|id="{name}-tasks")>.*?</ul>', html, re.S
+        rf'<ul class="[\w-]+" (?:data-group="{name}"|id="{name}-tasks")[^>]*>.*?</ul>', html, re.S
     )
     return found[0] if found else ""
 

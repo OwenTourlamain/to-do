@@ -1,0 +1,28 @@
+{#- Seven days side by side, for wide screens. Tasks can be dragged to another day; opening one
+    offers the same move without dragging. -#}
+{% from "_icons.html" import icon %}
+{% macro card(view) %}
+{% set task = view.task %}
+{% set kind = "fixed" if task.fixed_date else "routine" if view.target else "repeat" if view.repeats else "" %}
+<a class="card{% if task.fixed_date %} card--fixed{% endif %}" href="/tasks/{{ task.id }}" data-open="{{ task.id }}"
+   {%- if view.movable %} draggable="true" data-move="{{ task.id }}" data-was="{{ view.due_day or '' }}"{% else %} draggable="false"{% endif %}>
+  <span class="title">{{ task.title }}</span>
+  {% if kind or view.label %}<span class="sub">{% if kind %}{{ icon(kind) }}{% endif %}<span{% if view.overdue %} class="label label--late"{% endif %}>{{ view.label or "" }}</span></span>{% endif %}
+</a>
+{% endmacro %}
+
+{% macro week_grid(week) %}
+<div class="week-top">
+  <h2>{{ week.name }}</h2>
+  {% if week.before %}<a class="button" href="?from={{ week.before }}" aria-label="Week before" hx-boost="false">&larr;</a>{% endif %}
+  <a class="button" href="?from={{ week.after }}" aria-label="Week after" hx-boost="false">&rarr;</a>
+</div>
+<div class="week">
+  {% for stop in week.days %}
+  <section class="day" data-day="{{ stop.day }}">
+    <h3>{{ stop.name }}</h3>
+    {% for view in stop.views %}{{ card(view) }}{% endfor %}
+  </section>
+  {% endfor %}
+</div>
+{% endmacro %}

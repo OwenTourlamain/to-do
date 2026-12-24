@@ -137,7 +137,7 @@ def test_the_form_sets_and_clears_them(client: TestClient) -> None:
     client.post("/tasks/new", data=form | {"important": "on", "fixed_date": "on"})
     [task] = client.get(TASKS).json()
     assert (task["important"], task["fixed_date"]) == (True, True)
-    page = client.get(f"/tasks/{task['id']}").text
+    page = client.get(f"/tasks/{task['id']}/edit").text
     assert 'name="important" checked' in page and 'name="fixed_date" checked' in page
     client.post(f"/tasks/{task['id']}", data=form)
     [task] = client.get(TASKS).json()

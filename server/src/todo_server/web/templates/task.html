@@ -1,47 +1,139 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_move.html" import move_fields with context %}
+{% set project = task.behaviour == "someday" %}
 {% block title %}{{ task.title }}{% endblock %}
-{% block top %}<p class="back"><a href="{{ list_url }}">&larr; {{ "Projects" if task.behaviour == "someday" else "To do" }}</a></p>{% endblock %}
-{% block content %}
-  <h1>{{ task.title }}</h1>
-  <main>
-    {% if task.status == "done" %}
-    <form class="actions" method="post" action="/tasks/{{ task.id }}/reopen">
-      <p>This task is done.</p>
-      <button>Reopen</button>
-    </form>
-    {% else %}
-    {% if view.target %}
-    <p class="elapsed{% if view.stale %} due--stale{% endif %}">{{ view.last_done }}</p>
-    <p class="summary">{{ view.target }}</p>
-    {% elif view.due or view.repeats %}
-    <p class="summary{% if view.overdue %} due--overdue{% endif %}">{{ [view.label, view.due if view.overdue, view.repeats] | select | join(", ") }}</p>
-    {% endif %}
-    {% if view.waiting %}
-    <form class="actions" method="post" action="/tasks/{{ task.id }}/resume">
-      <p>{{ view.waiting }}</p>
-      <button>Take off hold</button>
-    </form>
-    {% endif %}
-    {% if action_error %}<p class="error" role="alert">{{ action_error }}</p>{% endif %}
+{% block top %}<p class="back"><a href="{{ list_url }}">&larr; {{ "Projects" if project else "To do" }}</a></p>{% endblock %}
 
-    {% if task.behaviour == "someday" %}
-    {% if task.next_step %}<p class="next-step"><strong>Next:</strong> {{ task.next_step }}</p>{% endif %}
-    <form class="actions" method="post" action="/tasks/{{ task.id }}/progress">
-      <textarea name="note" rows="3" aria-label="Progress" placeholder="Progress" maxlength="20000">
-{{ note or "" }}</textarea>
-      <label class="when">Next step
-        <input name="next_step" value="{{ task.next_step or '' if next_step is not defined or next_step is none else next_step }}" maxlength="500" autocomplete="off"></label>
-      <button class="primary">Log progress</button>
-      <button formaction="/tasks/{{ task.id }}/complete">Finish project</button>
+{% macro lines(entries, first) %}
+<ol class="history">
+  {% for line in entries %}
+  <li>
+    <div>
+      <strong>{{ line.what }}</strong> <span class="when">{{ line.when }}</span>
+      {% if line.entry.note %}<p>{{ line.entry.note }}</p>{% endif %}
+    </div>
+    {% if first and loop.first and task.status != "done" and task.behaviour != "once" %}
+    <form method="post" action="/tasks/{{ task.id }}/completions/{{ line.entry.id }}/undo">
+      <button>Undo</button>
     </form>
-    {% else %}
-    <form class="actions" method="post" action="/tasks/{{ task.id }}/complete">
-      <input type="hidden" name="due" value="{{ task.next_due or '' }}">
-      <button class="primary">Mark done</button>
-      {% if task.behaviour == "recurring" %}<button formaction="/tasks/{{ task.id }}/skip">Skip</button>{% endif %}
-      <details class="earlier-fields"{% if action_error or request.query_params.get("earlier") %} open{% endif %}>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ol>
+{% endmacro %}
+
+{% macro past() %}
+{% if history %}
+<section>
+  <h2>History</h2>
+  {{ lines(history[:history_shown], true) }}
+  {% if history | length > history_shown %}
+  <details class="folded">
+    <summary>Earlier ({{ history | length - history_shown }})</summary>
+    {{ lines(history[history_shown:], false) }}
+  </details>
+  {% endif %}
+</section>
+{% endif %}
+{% endmacro %}
+
+{% macro hold_fields() %}
+<details class="hold"{% if wait %} open{% endif %}>
+  <summary>{{ "Change hold" if task.waiting else "Put on hold" }}</summary>
+  <form class="task-form" method="post" action="/tasks/{{ task.id }}/wait">
+    <div class="field">
+      <label for="reason">Waiting for (optional)</label>
+      <input id="reason" name="reason" value="{{ (wait or hold).reason }}" maxlength="500" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="until">Until (optional)</label>
+      <input id="until" type="date" name="until" value="{{ (wait or hold).until }}">
+    </div>
+    <button>{{ "Save" if task.waiting else "Put on hold" }}</button>
+  </form>
+</details>
+{% endmacro %}
+
+{% block content %}
+  {#- On a wide screen app.js shows the data-part next to the list, or in a pop-up. #}
+  <main>
+    <div data-part class="details{% if project %} details--project{% endif %}">
+      <div class="details-top">
+        <h1>{{ task.title }}</h1>
+        {% if view.label and task.status != "done" %}<span class="label{% if view.overdue %} label--late{% elif task.fixed_date %} label--fixed{% endif %}">{{ view.label }}</span>{% endif %}
+        {% if project %}<a class="button" data-dialog href="/tasks/{{ task.id }}/edit">Edit</a>{% endif %}
+      </div>
+      {% if view.target or view.repeats or view.overdue or task.fixed_date %}
+      <p class="sub">
+        {% if view.target or view.repeats %}{{ icon("routine" if view.target else "repeat") }}{% endif %}
+        {{ [view.target or view.repeats, ("due " if view.target or view.repeats else "Due ") ~ view.due if view.overdue, "Fixed date" if task.fixed_date] | select | join(", ") }}
+      </p>
+      {% endif %}
+      {% if view.waiting %}
+      <form class="actions" method="post" action="/tasks/{{ task.id }}/resume">
+        <p>{{ view.waiting }}</p>
+        <button>Take off hold</button>
+      </form>
+      {% endif %}
+      {% if action_error %}<p class="error" role="alert">{{ action_error }}</p>{% endif %}
+
+      {% if task.status == "done" %}
+      <form class="actions" method="post" action="/tasks/{{ task.id }}/reopen">
+        <p>Done</p>
+        <button>Reopen</button>
+      </form>
+      {% elif not project %}
+      <form class="actions" method="post" action="/tasks/{{ task.id }}/complete">
+        <input type="hidden" name="due" value="{{ task.next_due or '' }}">
+        <button class="primary">Mark done</button>
+        {% if view.skip_to %}<button formaction="/tasks/{{ task.id }}/skip">Skip to {{ view.skip_to }}</button>{% endif %}
+        <a class="button" data-dialog href="/tasks/{{ task.id }}/edit">Edit</a>
+      </form>
+      {% if view.movable %}
+      <section>
+        <h2>Move to</h2>
+        <form class="move" method="post" action="/tasks/{{ task.id }}/move">
+          {{ move_fields(view) }}
+        </form>
+      </section>
+      {% endif %}
+      {% endif %}
+
+      {% if project %}
+      <div class="project-columns">
+        <div>
+          {% if task.next_step %}<section><h2>Next step</h2><p>{{ task.next_step }}</p></section>{% endif %}
+          {% if task.notes %}<section><h2>Notes</h2><p class="text">{{ task.notes }}</p></section>{% endif %}
+        </div>
+        <div>
+          {% if task.status != "done" %}
+          <section>
+            <h2>Progress</h2>
+            <form class="progress" method="post" action="/tasks/{{ task.id }}/progress">
+              <textarea name="note" rows="3" aria-label="What got done" placeholder="What got done" maxlength="20000">
+{{ note or "" }}</textarea>
+              <label>Next step
+                <input name="next_step" value="{{ task.next_step or '' if next_step is not defined or next_step is none else next_step }}" maxlength="500" autocomplete="off"></label>
+              <div class="actions">
+                <button class="primary">Log progress</button>
+                <button formaction="/tasks/{{ task.id }}/complete">Finish</button>
+              </div>
+            </form>
+          </section>
+          {% endif %}
+          {{ past() }}
+          {% if task.status != "done" %}{{ hold_fields() }}{% endif %}
+        </div>
+      </div>
+      {% else %}
+      {% if task.notes %}<section><h2>Notes</h2><p class="text">{{ task.notes }}</p></section>{% endif %}
+      {{ past() }}
+      {% if task.status != "done" %}
+      <details class="earlier-fields"{% if done_at or note or request.query_params.get("earlier") %} open{% endif %}>
         <summary>Done earlier</summary>
-        <div class="fields">
+        <form class="fields" method="post" action="/tasks/{{ task.id }}/complete">
+          <input type="hidden" name="due" value="{{ task.next_due or '' }}">
           <label for="note">Note (optional)</label>
           <input id="note" name="note" value="{{ note or '' }}" maxlength="20000" autocomplete="off">
           <p id="ago">When</p>
@@ -55,60 +147,13 @@
             <input id="done-at" type="datetime-local" name="done_at" value="{{ done_at or '' }}" max="{{ local_now }}">
             <button>Mark done</button>
           </div>
-        </div>
-      </details>
-    </form>
-    {% endif %}
-
-    <details class="hold"{% if wait %} open{% endif %}>
-      <summary>{{ "Change hold" if task.waiting else "Put on hold" }}</summary>
-      <form class="task-form" method="post" action="/tasks/{{ task.id }}/wait">
-        <label for="reason">Waiting for (optional)</label>
-        <input id="reason" name="reason" value="{{ (wait or hold).reason }}" maxlength="500" autocomplete="off">
-        <label for="until">Until (optional)</label>
-        <input id="until" type="date" name="until" value="{{ (wait or hold).until }}">
-        <button>{{ "Save" if task.waiting else "Put on hold" }}</button>
-      </form>
-    </details>
-    {% endif %}
-
-    <h2>Details</h2>
-    <form class="task-form" method="post" action="/tasks/{{ task.id }}">
-      {% include "_task_form.html" %}
-      <button class="primary">Save</button>
-    </form>
-
-    {% if history %}
-    <h2>History</h2>
-    {% macro lines(entries, first) %}
-    <ol class="history">
-      {% for line in entries %}
-      <li>
-        <div>
-          <strong>{{ line.what }}</strong> <span class="when">{{ line.when }}</span>
-          {% if line.entry.note %}<p>{{ line.entry.note }}</p>{% endif %}
-        </div>
-        {% if first and loop.first and task.status != "done" and task.behaviour != "once" %}
-        <form method="post" action="/tasks/{{ task.id }}/completions/{{ line.entry.id }}/undo">
-          <button>Undo</button>
         </form>
-        {% endif %}
-      </li>
-      {% endfor %}
-    </ol>
-    {% endmacro %}
-    {{ lines(history[:history_shown], true) }}
-    {% if history | length > history_shown %}
-    <details class="folded">
-      <summary>Earlier ({{ history | length - history_shown }})</summary>
-      {{ lines(history[history_shown:], false) }}
-    </details>
-    {% endif %}
-    {% endif %}
-
-    <form class="delete-task" method="post" action="/tasks/{{ task.id }}/delete" onsubmit="return confirm('Delete this task?')">
-      <button class="danger">Delete {{ "project" if task.behaviour == "someday" else "task" }}</button>
-    </form>
+      </details>
+      {{ hold_fields() }}
+      {% endif %}
+      {% endif %}
+      {% if task.status == "done" %}<p><a class="button" data-dialog href="/tasks/{{ task.id }}/edit">Edit</a></p>{% endif %}
+    </div>
     {% include "_notice.html" %}
   </main>
 {% endblock %}

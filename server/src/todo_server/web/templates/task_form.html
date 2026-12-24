@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{#- A page of its own on a phone. On a wide screen app.js shows the data-part in a pop-up. #}
+{% set name = ("Edit " if task else "New ") ~ ("project" if values.behaviour == "someday" else "task") %}
+{% block title %}{{ name }}{% endblock %}
+{% block top %}<h1>{{ name }}</h1>{% endblock %}
+{% block content %}
+  <main>
+    <div data-part data-title="{{ name }}">
+      <form class="task-form" id="task-form" method="post" action="{{ "/tasks/" ~ task.id if task else "/tasks/new" }}">
+        {#- Enter presses the first button of a form, which must be this and not "Change to a project". #}
+        <button class="hidden" tabindex="-1" aria-hidden="true"></button>
+        {% include "_task_form.html" %}
+      </form>
+      <div class="form-end">
+        <button class="primary" form="task-form">{{ "Save" if task else "Add" }}</button>
+        <a class="button" data-close href="{{ list_url }}">Cancel</a>
+        {% if task and values.behaviour == "someday" %}<button form="task-form" name="behaviour" value="once">Change to a task</button>{% endif %}
+        {% if task %}
+        <form method="post" action="/tasks/{{ task.id }}/delete" data-confirm="Delete &ldquo;{{ task.title }}&rdquo;?">
+          <button class="danger">Delete</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+  </main>
+{% endblock %}

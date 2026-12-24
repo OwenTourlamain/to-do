@@ -1,24 +1,34 @@
 {% extends "base.html" %}
 {% set back = "timeline" %}
 {% from "_row.html" import row with context %}
+{% from "_week.html" import card, week_grid %}
 {% block title %}Timeline{% endblock %}
 {% block top %}<h1>Timeline</h1>{% endblock %}
 {% block content %}
   {#- The same parts and settings as the list in tasks.html. #}
   <main hx-boost="true" hx-push-url="false" hx-target="#now" hx-swap="outerHTML show:none"
         hx-select="#now" hx-select-oob="#notice:innerHTML">
-    <div hidden hx-get="/timeline" hx-trigger="every 60s [!document.querySelector('#now details[open]')]" hx-select-oob="unset"></div>
-    <div id="now" class="timeline">
-      {% for stop in stops %}
-      <section class="stop{% if stop.late %} stop--late{% endif %}">
-        <h2>{{ stop.name }}</h2>
-        <ul class="tasks">
-          {% for view in stop.views %}{{ row(view) }}{% endfor %}
-        </ul>
-      </section>
-      {% else %}
-      <p class="empty">Nothing with a date.</p>
-      {% endfor %}
+    <div hidden hx-get="/timeline?from={{ week.days[0].day }}" hx-trigger="every 60s [!document.querySelector('#now details[open]')]" hx-select-oob="unset"></div>
+    <div id="now" data-live>
+      <div class="timeline">
+        {% for stop in stops %}
+        <section class="stop{% if stop.late %} stop--late{% endif %}">
+          <h2>{{ stop.name }}</h2>
+          <ul class="tasks">
+            {% for view in stop.views %}{{ row(view) }}{% endfor %}
+          </ul>
+        </section>
+        {% else %}
+        <p class="empty">Nothing with a date.</p>
+        {% endfor %}
+      </div>
+      <div class="wide">
+        {% if stops and stops[0].late %}
+        <h2 class="late-title">Late</h2>
+        <div class="late-cards">{% for view in stops[0].views %}{{ card(view) }}{% endfor %}</div>
+        {% endif %}
+        {{ week_grid(week) }}
+      </div>
     </div>
     {% include "_notice.html" %}
   </main>

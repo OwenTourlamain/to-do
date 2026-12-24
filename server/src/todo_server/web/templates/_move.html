@@ -1,0 +1,15 @@
+{#- The week to move a task to, and any other date. Goes inside a form. -#}
+{% macro move_fields(view) %}
+<input type="hidden" name="was" value="{{ view.due_day or '' }}">
+<div class="days">
+  {% for day in days %}
+  <button name="day" value="{{ day.day }}" formnovalidate aria-label="{{ day.name }} {{ day.day.day }}, {{ day.tasks }} due">
+    <span>{{ day.name }}</span><strong>{{ day.day.day }}</strong><i{% if day.tasks %} class="busy"{% endif %}></i>
+  </button>
+  {% endfor %}
+</div>
+<div class="pick">
+  <input type="date" name="date" min="{{ today_date }}" aria-label="Other date" required>
+  <button>Set</button>
+</div>
+{% endmacro %}
