@@ -60,6 +60,8 @@ class Task:
     triggers: tuple[Trigger, ...] = ()
     next_due: datetime | None = None
     next_due_all_day: bool = False
+    last_done_at: datetime | None = None
+    target_interval: str | None = None  # how often a habit should be done, such as P2D
 
     @property
     def due(self) -> Due | None:

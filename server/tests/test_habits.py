@@ -1,0 +1,104 @@
+"""Habits: never due, but stale once their target interval has passed."""
+
+from datetime import timedelta
+from typing import Any
+from uuid import UUID
+
+import pytest
+from fastapi.testclient import TestClient
+
+from todo_server.clock import utc_now
+from todo_server.models import CompletionSource
+from todo_server.services import tasks as service
+
+TASKS = "/api/v1/tasks"
+
+
+def _create(client: TestClient, **body: Any) -> dict[str, Any]:
+    defaults = {"title": "Stretch", "behaviour": "habit", "target_interval": "P2D"}
+    response = client.post(TASKS, json=defaults | body)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def _do(client: TestClient, task: dict[str, Any], *, days_ago: int) -> None:
+    with client.app.state.db.unit_of_work() as uow:
+        [user] = uow.users.list()
+        service.complete_task(
+            uow,
+            user,
+            UUID(task["id"]),
+            now=utc_now() - timedelta(days=days_ago),
+            source=CompletionSource.WEB,
+        )
+
+
+def _get(client: TestClient, task: dict[str, Any]) -> dict[str, Any]:
+    return client.get(f"{TASKS}/{task['id']}").json()
+
+
+def test_doing_a_habit_keeps_it_open(client: TestClient) -> None:
+    task = _create(client)
+    assert (task["is_stale"], task["last_done_at"], task["next_due"]) == (True, None, None)
+    _do(client, task, days_ago=3)
+    assert _get(client, task)["is_stale"] is True
+    done = client.post(f"{TASKS}/{task['id']}/complete").json()
+    assert (done["status"], done["is_stale"]) == ("active", False)
+
+
+def test_undo_goes_back_to_the_time_before(client: TestClient) -> None:
+    task = _create(client)
+    _do(client, task, days_ago=3)
+    before = _get(client, task)["last_done_at"]
+    client.post(f"{TASKS}/{task['id']}/complete")
+    for expected in (before, None):
+        entry = client.get(f"{TASKS}/{task['id']}/completions").json()[0]
+        url = f"{TASKS}/{task['id']}/completions/{entry['id']}/undo"
+        assert client.post(url).json()["last_done_at"] == expected
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"behaviour": "habit"},
+        {"behaviour": "habit", "target_interval": "P2D", "due_date": "2026-07-01"},
+        {"behaviour": "habit", "target_interval": "P2D", "repeat_after": "P1D"},
+        {"behaviour": "once", "target_interval": "P2D"},
+    ],
+)
+def test_bad_habits_are_rejected(client: TestClient, body: dict[str, Any]) -> None:
+    assert client.post(TASKS, json={"title": "x"} | body).status_code == 422
+
+
+def test_changing_kind_drops_what_no_longer_applies(client: TestClient) -> None:
+    task = client.post(TASKS, json={"title": "x", "due_date": "2026-07-01"}).json()
+    url = f"{TASKS}/{task['id']}"
+    habit = client.patch(url, json={"behaviour": "habit", "target_interval": "P1W"}).json()
+    assert (habit["next_due"], habit["triggers"], habit["target_interval"]) == (None, [], "P1W")
+    assert client.patch(url, json={"behaviour": "once"}).json()["target_interval"] is None
+
+
+def test_pages(client: TestClient) -> None:
+    form = {
+        "title": "Stretch",
+        "behaviour": "habit",
+        "target_count": "1",
+        "target_unit": "days",
+        "due_date": "2026-07-01",  # hidden for a habit, so ignored
+    }
+    assert "Not done yet, aim for every day" in client.post("/tasks/new", data=form).text
+    [task] = client.get(TASKS).json()
+    _do(client, task, days_ago=2)
+    html = client.get("/").text
+    assert "due--stale" in html and "Last done 2 days ago" in html
+    for _ in range(2):  # the second is a double click
+        html = client.post(f"/tasks/{task['id']}/complete").text
+    assert "Last done today" in html and "due--stale" not in html
+    assert len(client.get(f"{TASKS}/{task['id']}/completions").json()) == 2
+
+
+def test_stale_habits_come_first(client: TestClient) -> None:
+    for title, days_ago in (("fresh", 0), ("stale", 5), ("staler", 9)):
+        _do(client, _create(client, title=title), days_ago=days_ago)
+    html = client.get("/").text
+    assert html.index(">staler<") < html.index(">stale<") < html.index(">fresh<")

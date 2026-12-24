@@ -5,25 +5,32 @@
 
 <fieldset class="kinds">
   <legend>Kind</legend>
-  {% for value, name in [("once", "One-off"), ("recurring", "Repeating")] %}
+  {% for value, name in [("once", "One-off"), ("recurring", "Repeating"), ("habit", "Habit")] %}
   <label><input type="radio" name="behaviour" value="{{ value }}"{% if values.behaviour == value %} checked{% endif %}> {{ name }}</label>
   {% endfor %}
 </fieldset>
 
+{% macro interval(name) %}
+<input id="{{ name }}-count" type="number" name="{{ name }}_count" value="{{ values[name ~ '_count'] }}" min="1" max="999">
+<select name="{{ name }}_unit" aria-label="Unit">
+  {% for unit in ["hours", "days", "weeks", "months", "years"] %}
+  <option{% if values[name ~ "_unit"] == unit %} selected{% endif %}>{{ unit }}</option>
+  {% endfor %}
+</select>
+{% endmacro %}
+
 <div class="repeat-fields for-recurring">
   <label for="repeat-count">Repeats</label>
-  <div>
-    <input id="repeat-count" type="number" name="repeat_count" value="{{ values.repeat_count }}" min="1" max="999">
-    <select name="repeat_unit" aria-label="Unit">
-      {% for unit in ["hours", "days", "weeks", "months", "years"] %}
-      <option{% if values.repeat_unit == unit %} selected{% endif %}>{{ unit }}</option>
-      {% endfor %}
-    </select>
-    after it&rsquo;s done
-  </div>
+  <div>{{ interval("repeat") }} after it&rsquo;s done</div>
 </div>
 
-<div class="due-fields">
+<div class="repeat-fields for-habit">
+  <label for="target-count">Aim to do it every</label>
+  <div>{{ interval("target") }}</div>
+  <p class="hint">A habit is never overdue. It just shows when it&rsquo;s time to do it again.</p>
+</div>
+
+<div class="due-fields for-dated">
   <div>
     <label for="due-date"><span class="for-recurring">Next due</span><span class="for-once">Due date</span></label>
     <input id="due-date" type="date" name="due_date" value="{{ values.due_date }}">

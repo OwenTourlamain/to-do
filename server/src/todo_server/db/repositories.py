@@ -46,6 +46,8 @@ def _task(row: TaskRow) -> Task:
         triggers=tuple(_trigger(t) for t in row.triggers),
         next_due=row.state.next_due if row.state else None,
         next_due_all_day=row.state.next_due_all_day if row.state else False,
+        last_done_at=row.state.last_done_at if row.state else None,
+        target_interval=row.target_interval,
     )
 
 
@@ -75,6 +77,7 @@ def _state_row(task: Task) -> TaskStateRow:
     return TaskStateRow(
         next_due=task.next_due,
         next_due_all_day=task.next_due_all_day,
+        last_done_at=task.last_done_at,
         updated_at=task.updated_at,
     )
 
@@ -125,6 +128,7 @@ class TaskRepository:
             notes=task.notes,
             behaviour=task.behaviour,
             status=task.status,
+            target_interval=task.target_interval,
             created_by=task.created_by,
             created_at=task.created_at,
             updated_at=task.updated_at,
@@ -163,17 +167,17 @@ class TaskRepository:
         row.notes = task.notes
         row.behaviour = task.behaviour
         row.status = task.status
+        row.target_interval = task.target_interval
         row.updated_at = task.updated_at
         self._sync_triggers(row, task.triggers)
         if row.state is None:
             row.state = _state_row(task)
-        elif (row.state.next_due, row.state.next_due_all_day) != (
-            task.next_due,
-            task.next_due_all_day,
-        ):
-            row.state.next_due = task.next_due
-            row.state.next_due_all_day = task.next_due_all_day
-            row.state.updated_at = task.updated_at
+        else:
+            before = (row.state.next_due, row.state.next_due_all_day, row.state.last_done_at)
+            after = (task.next_due, task.next_due_all_day, task.last_done_at)
+            if before != after:
+                row.state.next_due, row.state.next_due_all_day, row.state.last_done_at = after
+                row.state.updated_at = task.updated_at
 
     def delete(self, task_id: UUID, at: datetime) -> None:
         """Soft delete: the task disappears from reads but stays as a tombstone for sync."""

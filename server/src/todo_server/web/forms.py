@@ -14,18 +14,24 @@ def read_task_form(form: Mapping[str, str]) -> TaskDetails:
         behaviour = Behaviour(form.get("behaviour", Behaviour.ONCE))
     except ValueError as error:
         raise InvalidTask("Choose a kind of task.") from error
+    due_date = due_time = None
+    if behaviour in (Behaviour.ONCE, Behaviour.RECURRING):
+        due_date = _parse(date, form.get("due_date"), "Enter the date as year-month-day.")
+        due_time = _parse(time, form.get("due_time"), "Enter the time as hours:minutes.")
     return TaskDetails(
         title=form.get("title", ""),
         notes=form.get("notes"),
         behaviour=behaviour,
-        due_date=_parse(date, form.get("due_date"), "Enter the date as year-month-day."),
-        due_time=_parse(time, form.get("due_time"), "Enter the time as hours:minutes."),
+        due_date=due_date,
+        due_time=due_time,
         repeat_after=_interval(form, "repeat") if behaviour is Behaviour.RECURRING else None,
+        target_interval=_interval(form, "target") if behaviour is Behaviour.HABIT else None,
     )
 
 
 def fill_task_form(details: TaskDetails) -> dict[str, str]:
     repeat = Interval.parse(details.repeat_after or "P1W")
+    target = Interval.parse(details.target_interval or "P1D")
     return {
         "title": details.title,
         "notes": details.notes or "",
@@ -34,6 +40,8 @@ def fill_task_form(details: TaskDetails) -> dict[str, str]:
         "due_time": details.due_time.isoformat("minutes") if details.due_time else "",
         "repeat_count": str(repeat.count),
         "repeat_unit": repeat.unit,
+        "target_count": str(target.count),
+        "target_unit": target.unit,
     }
 
 

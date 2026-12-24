@@ -162,4 +162,4 @@ def test_existing_tasks_survive_the_migrations(database_url: str) -> None:
         [entry] = uow.completions.list_for_task(task.id)
     database.close()
     assert (task.title, task.notes, task.status, task.due) == ("Old", "Note", "done", None)
-    assert entry.at == datetime(2026, 12, 24, 12, tzinfo=UTC)
+    assert entry.at == task.last_done_at == datetime(2026, 12, 24, 12, tzinfo=UTC)

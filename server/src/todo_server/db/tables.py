@@ -57,6 +57,7 @@ class TaskRow(Base):
     notes: Mapped[str | None] = mapped_column(Text)
     behaviour: Mapped[Behaviour] = mapped_column(str_enum(Behaviour, "behaviour"))
     status: Mapped[TaskStatus] = mapped_column(str_enum(TaskStatus, "status"))
+    target_interval: Mapped[str | None] = mapped_column(String(16))
     created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime]
     updated_at: Mapped[datetime]
@@ -101,6 +102,7 @@ class TaskStateRow(Base):
     )
     next_due: Mapped[datetime | None] = mapped_column(index=True)
     next_due_all_day: Mapped[bool] = mapped_column(server_default=false())
+    last_done_at: Mapped[datetime | None]
     updated_at: Mapped[datetime]
 
     task: Mapped[TaskRow] = relationship(back_populates="state")

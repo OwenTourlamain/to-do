@@ -17,9 +17,11 @@ class TaskView:
     overdue: bool
     later: bool  # not due until after today
     repeats: str | None
+    habit: str | None
+    stale: bool
 
 
-def view_task(task: Task, now: datetime, tz: ZoneInfo) -> TaskView:
+def view_task(task: Task, now: datetime, tz: ZoneInfo, *, stale: bool = False) -> TaskView:
     today = now.astimezone(tz).date()
     return TaskView(
         task=task,
@@ -27,7 +29,21 @@ def view_task(task: Task, now: datetime, tz: ZoneInfo) -> TaskView:
         overdue=task.due is not None and is_overdue(task.due, now, tz),
         later=task.due is not None and task.due.at.astimezone(tz).date() > today,
         repeats=_describe_repeat(task),
+        habit=_describe_habit(task, today, tz),
+        stale=stale,
     )
+
+
+def _describe_habit(task: Task, today: date, tz: ZoneInfo) -> str | None:
+    if task.target_interval is None:
+        return None
+    aim = f"aim for every {describe_interval(Interval.parse(task.target_interval))}"
+    aim = aim.replace("every 1 ", "every ")
+    if task.last_done_at is None:
+        return f"Not done yet, {aim}"
+    days = (today - task.last_done_at.astimezone(tz).date()).days
+    ago = {0: "today", 1: "yesterday"}.get(days, f"{days} days ago")
+    return f"Last done {ago}, {aim}"
 
 
 def _describe_repeat(task: Task) -> str | None:

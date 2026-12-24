@@ -20,6 +20,7 @@ from todo_server.models import (
     Task,
     TaskStatus,
     TriggerKind,
+    User,
 )
 from todo_server.services import tasks as service
 
@@ -35,6 +36,7 @@ class TaskCreate(BaseModel):
     due_date: date | None = None
     due_time: time | None = None
     repeat_after: str | None = None
+    target_interval: str | None = None
 
 
 class TaskEdit(BaseModel):
@@ -48,6 +50,7 @@ class TaskEdit(BaseModel):
     due_date: date | None = None
     due_time: time | None = None
     repeat_after: str | None = None
+    target_interval: str | None = None
 
 
 class TriggerOut(BaseModel):
@@ -69,6 +72,9 @@ class TaskOut(BaseModel):
     next_due: datetime | None
     next_due_all_day: bool
     triggers: list[TriggerOut]
+    last_done_at: datetime | None
+    target_interval: str | None
+    is_stale: bool = False
     created_by: UUID
     created_at: datetime
     updated_at: datetime
@@ -91,6 +97,11 @@ class CompletionOut(BaseModel):
     note: str | None
 
 
+def _out(task: Task, user: User) -> TaskOut:
+    is_stale = service.needs_doing(task, user, utc_now())
+    return TaskOut.model_validate(task).model_copy(update={"is_stale": is_stale})
+
+
 def _details(body: TaskCreate) -> service.TaskDetails:
     return service.TaskDetails(**dict(body))
 
@@ -106,53 +117,63 @@ def _http_errors() -> Iterator[None]:
 
 
 @router.post("", status_code=201, response_model=TaskOut)
-def create_task(request: Request, user: CurrentUser, body: TaskCreate) -> Task:
+def create_task(request: Request, user: CurrentUser, body: TaskCreate) -> TaskOut:
     with _http_errors(), request.app.state.db.unit_of_work() as uow:
-        return service.create_task(uow, user, _details(body), now=utc_now())
+        return _out(service.create_task(uow, user, _details(body), now=utc_now()), user)
 
 
 @router.get("", response_model=list[TaskOut])
-def list_tasks(request: Request, user: CurrentUser, status: TaskStatus | None = None) -> list[Task]:
+def list_tasks(
+    request: Request, user: CurrentUser, status: TaskStatus | None = None
+) -> list[TaskOut]:
     with request.app.state.db.unit_of_work() as uow:
-        return service.list_tasks(uow, user, status)
+        return [_out(task, user) for task in service.list_tasks(uow, user, status)]
 
 
 @router.get("/{task_id}", response_model=TaskOut)
-def get_task(request: Request, user: CurrentUser, task_id: UUID) -> Task:
+def get_task(request: Request, user: CurrentUser, task_id: UUID) -> TaskOut:
     with _http_errors(), request.app.state.db.unit_of_work() as uow:
-        return service.get_task(uow, user, task_id)
+        return _out(service.get_task(uow, user, task_id), user)
 
 
 @router.patch("/{task_id}", response_model=TaskOut)
-def edit_task(request: Request, user: CurrentUser, task_id: UUID, body: TaskEdit) -> Task:
+def edit_task(request: Request, user: CurrentUser, task_id: UUID, body: TaskEdit) -> TaskOut:
     changes = {name: getattr(body, name) for name in body.model_fields_set}
     if "due_date" in changes and changes["due_date"] is None:
         changes.setdefault("due_time", None)
     with _http_errors(), request.app.state.db.unit_of_work() as uow:
         current = service.details_of(service.get_task(uow, user, task_id), user)
         current = service.with_behaviour(current, changes.get("behaviour", current.behaviour))
-        return service.edit_task(uow, user, task_id, replace(current, **changes), now=utc_now())
+        return _out(
+            service.edit_task(uow, user, task_id, replace(current, **changes), now=utc_now()), user
+        )
 
 
 @router.post("/{task_id}/complete", response_model=TaskOut)
 def complete_task(
     request: Request, user: CurrentUser, task_id: UUID, body: CompletionIn | None = None
-) -> Task:
+) -> TaskOut:
     note = body.note if body else None
     with _http_errors(), request.app.state.db.unit_of_work() as uow:
-        return service.complete_task(
-            uow, user, task_id, now=utc_now(), source=CompletionSource.API, note=note
+        return _out(
+            service.complete_task(
+                uow, user, task_id, now=utc_now(), source=CompletionSource.API, note=note
+            ),
+            user,
         )
 
 
 @router.post("/{task_id}/skip", response_model=TaskOut)
 def skip_task(
     request: Request, user: CurrentUser, task_id: UUID, body: CompletionIn | None = None
-) -> Task:
+) -> TaskOut:
     note = body.note if body else None
     with _http_errors(), request.app.state.db.unit_of_work() as uow:
-        return service.skip_task(
-            uow, user, task_id, now=utc_now(), source=CompletionSource.API, note=note
+        return _out(
+            service.skip_task(
+                uow, user, task_id, now=utc_now(), source=CompletionSource.API, note=note
+            ),
+            user,
         )
 
 
@@ -165,15 +186,15 @@ def list_completions(request: Request, user: CurrentUser, task_id: UUID) -> list
 @router.post("/{task_id}/completions/{completion_id}/undo", response_model=TaskOut)
 def undo_completion(
     request: Request, user: CurrentUser, task_id: UUID, completion_id: UUID
-) -> Task:
+) -> TaskOut:
     with _http_errors(), request.app.state.db.unit_of_work() as uow:
-        return service.undo_completion(uow, user, task_id, completion_id, now=utc_now())
+        return _out(service.undo_completion(uow, user, task_id, completion_id, now=utc_now()), user)
 
 
 @router.post("/{task_id}/reopen", response_model=TaskOut)
-def reopen_task(request: Request, user: CurrentUser, task_id: UUID) -> Task:
+def reopen_task(request: Request, user: CurrentUser, task_id: UUID) -> TaskOut:
     with _http_errors(), request.app.state.db.unit_of_work() as uow:
-        return service.reopen_task(uow, user, task_id, now=utc_now())
+        return _out(service.reopen_task(uow, user, task_id, now=utc_now()), user)
 
 
 @router.delete("/{task_id}", status_code=204)

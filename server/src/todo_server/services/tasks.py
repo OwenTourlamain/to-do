@@ -23,7 +23,7 @@ from todo_server.models import (
     TriggerKind,
     User,
 )
-from todo_server.scheduling import Interval, IntervalUnit, due_on, local_parts, next_due
+from todo_server.scheduling import Interval, IntervalUnit, due_on, is_stale, local_parts, next_due
 
 MAX_TITLE_LENGTH = 500
 MAX_NOTES_LENGTH = 20_000
@@ -47,6 +47,7 @@ class TaskDetails:
     due_date: date | None = None  # when it is next due, if it repeats
     due_time: time | None = None
     repeat_after: str | None = None  # an interval such as P3D, counted from the last completion
+    target_interval: str | None = None  # how often to do a habit, such as P2D
 
 
 def details_of(task: Task, user: User) -> TaskDetails:
@@ -60,6 +61,7 @@ def details_of(task: Task, user: User) -> TaskDetails:
         due_date=due_date,
         due_time=due_time,
         repeat_after=config.get(TriggerKind.AFTER_COMPLETION, {}).get("interval"),
+        target_interval=task.target_interval,
     )
 
 
@@ -67,7 +69,17 @@ def with_behaviour(details: TaskDetails, behaviour: Behaviour) -> TaskDetails:
     """The same details for another kind of task, without the ones that no longer apply."""
     if details.behaviour is behaviour:
         return details
-    return replace(details, behaviour=behaviour, repeat_after=None)
+    details = replace(details, behaviour=behaviour, repeat_after=None, target_interval=None)
+    if behaviour in (Behaviour.ONCE, Behaviour.RECURRING):
+        return details
+    return replace(details, due_date=None, due_time=None)
+
+
+def needs_doing(task: Task, user: User, now: datetime) -> bool:
+    """Is this a habit whose target interval has passed?"""
+    return task.target_interval is not None and is_stale(
+        Interval.parse(task.target_interval), task.last_done_at, now, user_timezone(user)
+    )
 
 
 def user_timezone(user: User) -> ZoneInfo:
@@ -82,6 +94,7 @@ def create_task(uow: UnitOfWork, user: User, details: TaskDetails, *, now: datet
         notes=details.notes,
         behaviour=details.behaviour,
         status=TaskStatus.ACTIVE,
+        target_interval=details.target_interval,
         created_by=user.id,
         created_at=now,
         updated_at=now,
@@ -105,6 +118,7 @@ def edit_task(
         title=details.title,
         notes=details.notes,
         behaviour=details.behaviour,
+        target_interval=details.target_interval,
         updated_at=now,
     )
     if replace(details, title=before.title, notes=before.notes) != before:
@@ -130,15 +144,20 @@ def _checked(details: TaskDetails, user: User, now: datetime) -> TaskDetails:
         details, title=title, notes=_checked_text(details.notes), due_time=_minute(details.due_time)
     )
     match details.behaviour:
-        case Behaviour.ONCE:
-            if details.repeat_after:
-                raise InvalidTask("Only recurring tasks can repeat.")
         case Behaviour.RECURRING:
             _checked_interval(details.repeat_after)
             if not details.due_date:
                 details = replace(details, due_date=now.astimezone(user_timezone(user)).date())
-        case _:
-            raise InvalidTask("That kind of task isn't supported yet.")
+        case Behaviour.HABIT:
+            _checked_interval(details.target_interval)
+        case Behaviour.SOMEDAY:
+            raise InvalidTask("Long-term projects aren't supported yet.")
+    if details.repeat_after and details.behaviour is not Behaviour.RECURRING:
+        raise InvalidTask("Only recurring tasks can repeat.")
+    if details.target_interval and details.behaviour is not Behaviour.HABIT:
+        raise InvalidTask("Only habits have a target interval.")
+    if details.due_date and details.behaviour not in (Behaviour.ONCE, Behaviour.RECURRING):
+        raise InvalidTask("Only one-off and recurring tasks can have a due date.")
     return details
 
 
@@ -207,7 +226,8 @@ def complete_task(
     source: CompletionSource,
     note: str | None = None,
 ) -> Task:
-    """Log that a task was done. A recurring task moves on to its next due time; others close.
+    """Log that a task was done. A recurring task moves on to its next due time, a habit
+    stays open, and others close.
 
     Does nothing if the task is already closed.
     """
@@ -254,8 +274,12 @@ def _finish(
     )
     if task.behaviour is Behaviour.RECURRING:
         task = _with_due(task, next_due(task.triggers, done_at=now), now)
+    elif task.behaviour is Behaviour.HABIT:
+        task = replace(task, updated_at=now)
     else:
         task = replace(task, status=TaskStatus.DONE, updated_at=now)
+    if kind is CompletionKind.DONE:
+        task = replace(task, last_done_at=now)
     uow.tasks.update(task)
     uow.completions.add(entry)
     return task
@@ -288,6 +312,9 @@ def undo_completion(
         task = _with_due(task, latest[0].due, now)
     else:
         task = replace(task, status=TaskStatus.ACTIVE, updated_at=now)
+    remaining = uow.completions.list_for_task(task.id)
+    done = [entry.at for entry in remaining if entry.kind is CompletionKind.DONE]
+    task = replace(task, last_done_at=done[0] if done else None)
     uow.tasks.update(task)
     return task
 

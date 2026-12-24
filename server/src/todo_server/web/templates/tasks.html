@@ -10,6 +10,7 @@
   <div class="body">
     <a class="title" href="/tasks/{{ task.id }}" hx-boost="false">{{ task.title }}</a>
     {% if view.due and not done %}<span class="due{% if view.overdue %} due--overdue{% endif %}">{% if view.overdue %}Overdue: {% endif %}{{ [view.due, view.repeats] | select | join(", ") }}</span>{% endif %}
+    {% if view.habit %}<span class="due{% if view.stale %} due--stale{% endif %}">{{ view.habit }}</span>{% endif %}
     {% if task.notes %}<span class="notes">{{ task.notes }}</span>{% endif %}
   </div>
   <form method="post" action="/tasks/{{ task.id }}/delete" hx-confirm="Delete “{{ task.title }}”?">
@@ -22,7 +23,7 @@
   <h1>Tasks</h1>
   {#- hx-boost sends these forms in the background; only the parts named here are replaced. -#}
   <main hx-boost="true" hx-push-url="false" hx-target="#open-tasks" hx-swap="outerHTML"
-        hx-select="#open-tasks" hx-select-oob="#later,#done-tasks,#done-count,#user-picker">
+        hx-select="#open-tasks" hx-select-oob="#habits,#later,#done-tasks,#done-count,#user-picker">
     <form class="add-task" method="post" action="/tasks" hx-on::after-request="if (event.detail.successful) this.reset()">
       <input name="title" value="{{ add_task.title }}" aria-label="New task" placeholder="New task"
              maxlength="500" pattern=".*\S.*" title="Enter a title" autocomplete="off" required>
@@ -35,6 +36,15 @@
     <ul class="tasks" id="open-tasks">
       {% for task in open_tasks %}{{ row(task, false) }}{% else %}<li class="empty">Nothing to do.</li>{% endfor %}
     </ul>
+
+    <section id="habits">
+      {% if habits %}
+      <h2>Habits</h2>
+      <ul class="tasks" id="habit-tasks">
+        {% for view in habits %}{{ row(view, false) }}{% endfor %}
+      </ul>
+      {% endif %}
+    </section>
 
     <section id="later">
       {% if later_tasks %}

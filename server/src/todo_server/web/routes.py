@@ -1,6 +1,7 @@
 """Web UI routes."""
 
 from contextlib import suppress
+from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
 from urllib.parse import parse_qsl
 from uuid import UUID
@@ -14,7 +15,7 @@ from todo_server.models import Behaviour, CompletionSource, Task, TaskStatus, Us
 from todo_server.services import tasks as task_service
 from todo_server.services.users import InvalidUserName, add_user
 from todo_server.web.forms import fill_task_form, read_task_form
-from todo_server.web.views import view_history, view_task
+from todo_server.web.views import TaskView, view_history, view_task
 
 router = APIRouter(include_in_schema=False)
 
@@ -42,6 +43,11 @@ def _page(
     )
 
 
+def _view(task: Task, user: User, now: datetime) -> TaskView:
+    stale = task_service.needs_doing(task, user, now)
+    return view_task(task, now, task_service.user_timezone(user), stale=stale)
+
+
 def _tasks_page(
     request: Request, user: User, *, status_code: int = 200, **context: Any
 ) -> HTMLResponse:
@@ -49,16 +55,20 @@ def _tasks_page(
         open_tasks = task_service.list_tasks(uow, user, TaskStatus.ACTIVE)
         done_tasks = task_service.list_tasks(uow, user, TaskStatus.DONE)
     context.setdefault("add_task", {})
-    now, tz = utc_now(), task_service.user_timezone(user)
-    open_views = [view_task(task, now, tz) for task in open_tasks]
+    now = utc_now()
+    open_views = [_view(task, user, now) for task in open_tasks]
+    habits = [view for view in open_views if view.task.behaviour is Behaviour.HABIT]
+    habits.sort(key=lambda view: (not view.stale, view.task.last_done_at or view.task.created_at))
+    dated = [view for view in open_views if view.task.behaviour is not Behaviour.HABIT]
     return _page(
         request,
         "tasks.html",
         user,
         status_code=status_code,
-        open_tasks=[view for view in open_views if not view.later],
-        later_tasks=[view for view in open_views if view.later],
-        done_tasks=[view_task(task, now, tz) for task in done_tasks],
+        open_tasks=[view for view in dated if not view.later],
+        later_tasks=[view for view in dated if view.later],
+        habits=habits,
+        done_tasks=[_view(task, user, now) for task in done_tasks],
         **context,
     )
 
@@ -81,7 +91,7 @@ def _task_page(
         user,
         status_code=status_code,
         task=task,
-        view=view_task(task, now, tz),
+        view=_view(task, user, now),
         history=[view_history(entry, now, tz) for entry in history],
         **context,
     )
@@ -160,7 +170,7 @@ def act_on_task(
         # shows it.
         with suppress(task_service.TaskNotFound), request.app.state.db.unit_of_work() as uow:
             if action in ("complete", "skip") and _already_moved_on(
-                task_service.get_task(uow, user, task_id), form
+                task_service.get_task(uow, user, task_id), form, now
             ):
                 return RedirectResponse("/", status_code=303)
             match action:
@@ -181,12 +191,14 @@ def act_on_task(
     return RedirectResponse("/", status_code=303)
 
 
-def _already_moved_on(task: Task, form: Form) -> bool:
-    """Was this button for an earlier turn of a recurring task?
+def _already_moved_on(task: Task, form: Form, now: datetime) -> bool:
+    """Was this button for an earlier turn of a recurring task, or a double click on a habit?
 
     Pages send the due time they were showing, so that a double click, or a page
     left open since yesterday, can't tick off the next turn as well.
     """
+    if task.behaviour is Behaviour.HABIT:
+        return task.last_done_at is not None and now - task.last_done_at < timedelta(seconds=3)
     return (
         task.behaviour is Behaviour.RECURRING
         and "due" in form

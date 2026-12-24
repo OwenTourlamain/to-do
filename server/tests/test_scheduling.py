@@ -10,7 +10,7 @@ import pytest
 
 from todo_server.ids import uuid7
 from todo_server.models import Due, Trigger, TriggerKind
-from todo_server.scheduling import Interval, due_on, is_overdue, local_parts, next_due
+from todo_server.scheduling import Interval, due_on, is_overdue, is_stale, local_parts, next_due
 
 CASES = json.loads((Path(__file__).parent / "fixtures" / "scheduling.json").read_text("utf-8"))
 
@@ -58,3 +58,11 @@ def test_intervals_round_trip(text: str) -> None:
 def test_bad_intervals(text: str) -> None:
     with pytest.raises(ValueError, match="interval"):
         Interval.parse(text)
+
+
+@cases("stale")
+def test_habit_is_stale(case: dict[str, Any]) -> None:
+    done, now = case["last_done_at"], datetime.fromisoformat(case["now"])
+    last = datetime.fromisoformat(done) if done else None
+    interval, tz = Interval.parse(case["interval"]), ZoneInfo(case["timezone"])
+    assert is_stale(interval, last, now, tz) is case["stale"]

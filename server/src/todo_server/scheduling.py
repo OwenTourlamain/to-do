@@ -76,6 +76,13 @@ def due_after(interval: Interval, moment: datetime, at: time | None, tz: ZoneInf
     return due_on(interval.after_day(moment.astimezone(tz).date()), at, tz)
 
 
+def is_stale(
+    interval: Interval, last_done_at: datetime | None, now: datetime, tz: ZoneInfo
+) -> bool:
+    """Is it time to do a habit again? One that has never been done always is."""
+    return last_done_at is None or now >= due_after(interval, last_done_at, None, tz).at
+
+
 def next_due(triggers: tuple[Trigger, ...], *, done_at: datetime) -> Due | None:
     """When a recurring task is next due, having just been done or skipped.
 

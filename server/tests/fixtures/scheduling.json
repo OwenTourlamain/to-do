@@ -16,5 +16,12 @@
     {"name": "years from a leap day", "timezone": "Europe/London", "interval": "P1Y", "time": null, "done_at": "2028-02-29T12:00:00Z", "due_at": "2029-02-28T00:00:00Z"},
     {"name": "hours count from the moment, to the minute", "timezone": "Europe/London", "interval": "PT6H", "time": null, "done_at": "2026-12-24T20:15:42Z", "due_at": "2026-12-25T02:15:00Z"},
     {"name": "hours are real hours when the clocks change", "timezone": "Europe/London", "interval": "PT24H", "time": null, "done_at": "2027-03-27T12:00:00Z", "due_at": "2027-03-28T12:00:00Z"}
+  ],
+  "stale": [
+    {"name": "never done", "timezone": "Europe/London", "interval": "P2D", "last_done_at": null, "now": "2026-07-01T12:00:00Z", "stale": true},
+    {"name": "days count local days, not 24 hours", "timezone": "Europe/London", "interval": "P2D", "last_done_at": "2026-07-01T22:30:00Z", "now": "2026-07-02T22:59:00Z", "stale": false},
+    {"name": "stale from local midnight", "timezone": "Europe/London", "interval": "P2D", "last_done_at": "2026-07-01T22:30:00Z", "now": "2026-07-02T23:00:00Z", "stale": true},
+    {"name": "hours count from the moment", "timezone": "Europe/London", "interval": "PT6H", "last_done_at": "2026-07-01T06:00:00Z", "now": "2026-07-01T11:59:00Z", "stale": false},
+    {"name": "stale after the hours", "timezone": "Europe/London", "interval": "PT6H", "last_done_at": "2026-07-01T06:00:00Z", "now": "2026-07-01T12:00:00Z", "stale": true}
   ]
 }
