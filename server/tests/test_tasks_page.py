@@ -13,7 +13,7 @@ def _section(html: str, element_id: str) -> str:
 
 
 def _titles(html: str, element_id: str) -> list[str]:
-    return re.findall(r'<span class="title">(.*?)</span>', _section(html, element_id))
+    return re.findall(r'<a class="title"[^>]*>(.*?)</a>', _section(html, element_id))
 
 
 def _add(client: TestClient, title: str) -> str:

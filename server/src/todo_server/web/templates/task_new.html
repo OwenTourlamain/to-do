@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}New task{% endblock %}
+{% block content %}
+  <p><a href="/">&larr; All tasks</a></p>
+  <h1>New task</h1>
+  <main>
+    <form class="task-form" method="post" action="/tasks/new">
+      {% include "_task_form.html" %}
+      <button>Add task</button>
+    </form>
+  </main>
+{% endblock %}

@@ -1,0 +1,10 @@
+{
+  "overdue": [
+    {"name": "all-day is not overdue on its day", "timezone": "Europe/London", "date": "2026-07-01", "time": null, "due_at": "2026-06-30T23:00:00Z", "now": "2026-07-01T22:59:00Z", "overdue": false},
+    {"name": "all-day is overdue from the next local midnight", "timezone": "Europe/London", "date": "2026-07-01", "time": null, "due_at": "2026-06-30T23:00:00Z", "now": "2026-07-01T23:00:00Z", "overdue": true},
+    {"name": "timed in summer time", "timezone": "Europe/London", "date": "2026-07-01", "time": "09:00", "due_at": "2026-07-01T08:00:00Z", "now": "2026-07-01T08:00:00Z", "overdue": false},
+    {"name": "timed is overdue as soon as it passes", "timezone": "Europe/London", "date": "2026-07-01", "time": "09:00", "due_at": "2026-07-01T08:00:00Z", "now": "2026-07-01T08:01:00Z", "overdue": true},
+    {"name": "timed in winter time", "timezone": "Europe/London", "date": "2026-12-25", "time": "09:00", "due_at": "2026-12-25T09:00:00Z", "now": "2026-12-25T08:59:00Z", "overdue": false},
+    {"name": "another timezone", "timezone": "America/New_York", "date": "2026-12-25", "time": null, "due_at": "2026-12-25T05:00:00Z", "now": "2026-12-26T04:59:00Z", "overdue": false}
+  ]
+}

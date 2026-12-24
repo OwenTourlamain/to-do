@@ -30,6 +30,14 @@ class User:
 
 
 @dataclass(frozen=True, kw_only=True)
+class Due:
+    """When something is due: a moment, or a whole day (`at` is then that day's local midnight)."""
+
+    at: datetime
+    all_day: bool
+
+
+@dataclass(frozen=True, kw_only=True)
 class Trigger:
     """One thing that can make a task due. `config` depends on `kind`."""
 
@@ -51,6 +59,13 @@ class Task:
     updated_at: datetime
     triggers: tuple[Trigger, ...] = ()
     next_due: datetime | None = None
+    next_due_all_day: bool = False
+
+    @property
+    def due(self) -> Due | None:
+        if self.next_due is None:
+            return None
+        return Due(at=self.next_due, all_day=self.next_due_all_day)
 
 
 @dataclass(frozen=True, kw_only=True)

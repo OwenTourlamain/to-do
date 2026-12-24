@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ForeignKey, Index, MetaData, String, Text, Uuid
+from sqlalchemy import ForeignKey, Index, MetaData, String, Text, Uuid, false
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from todo_server.db.types import Json, UtcDateTime, json_default, str_enum
@@ -100,6 +100,7 @@ class TaskStateRow(Base):
         ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True
     )
     next_due: Mapped[datetime | None] = mapped_column(index=True)
+    next_due_all_day: Mapped[bool] = mapped_column(server_default=false())
     updated_at: Mapped[datetime]
 
     task: Mapped[TaskRow] = relationship(back_populates="state")

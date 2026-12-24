@@ -13,8 +13,10 @@ footer {
 
 /* Tasks */
 
-.add-task { display: flex; gap: 0.5rem; }
-.add-task input { flex: 1; min-width: 0; padding: 0.5rem; }
+.add-task { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.add-task input { flex: 1 1 12rem; min-width: 0; padding: 0.5rem; }
+.add-task input[type="date"] { flex: 0 1 auto; }
+.more { margin: 0.5rem 0; font-size: 0.9rem; }
 .add-task button { padding: 0.5rem 1rem; }
 .add-task input,
 .add-task button,
@@ -32,8 +34,14 @@ footer {
 }
 
 .task form { display: contents; }
-.task .title { flex: 1; min-width: 0; padding: 0.25rem 0; overflow-wrap: anywhere; }
+.task .body { flex: 1; min-width: 0; padding: 0.25rem 0; overflow-wrap: anywhere; }
+.task .title { color: inherit; text-decoration: none; }
+.task .title:hover { text-decoration: underline; }
 .task--done .title { color: #666; text-decoration: line-through; }
+.task .due,
+.task .notes { display: block; color: #666; font-size: 0.85rem; }
+.task .notes { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.task .due--overdue { color: #b91c1c; }
 
 .task .tick {
   flex: none;
@@ -60,6 +68,23 @@ footer {
 .task .delete:hover { color: #b91c1c; }
 
 .done summary { cursor: pointer; }
+
+/* Task form */
+
+.task-form { display: grid; gap: 0.4rem; justify-items: start; }
+.task-form label { margin-top: 0.6rem; font-weight: 600; }
+.task-form input,
+.task-form select,
+.task-form textarea,
+.task-form button,
+.danger { font: inherit; padding: 0.5rem; }
+.task-form > input,
+.task-form > textarea { box-sizing: border-box; width: 100%; }
+.task-form > button { margin-top: 1rem; padding: 0.5rem 1rem; }
+.due-fields { display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
+.due-fields > div { display: grid; gap: 0.4rem; }
+.delete-task { margin-top: 2rem; }
+.danger { border: 1px solid currentcolor; border-radius: 0.25rem; background: none; color: #b91c1c; cursor: pointer; }
 
 /* User picker */
 

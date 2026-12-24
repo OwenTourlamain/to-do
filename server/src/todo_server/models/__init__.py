@@ -1,6 +1,6 @@
 """Domain models shared by every layer."""
 
-from todo_server.models.entities import Completion, Task, Trigger, User
+from todo_server.models.entities import Completion, Due, Task, Trigger, User
 from todo_server.models.enums import (
     Behaviour,
     CompletionKind,
@@ -15,6 +15,7 @@ __all__ = [
     "Completion",
     "CompletionKind",
     "CompletionSource",
+    "Due",
     "Task",
     "TaskStatus",
     "Trigger",

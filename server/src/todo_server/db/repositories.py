@@ -45,6 +45,7 @@ def _task(row: TaskRow) -> Task:
         updated_at=row.updated_at,
         triggers=tuple(_trigger(t) for t in row.triggers),
         next_due=row.state.next_due if row.state else None,
+        next_due_all_day=row.state.next_due_all_day if row.state else False,
     )
 
 
@@ -66,6 +67,14 @@ def _trigger_row(trigger: Trigger) -> TriggerRow:
         kind=trigger.kind,
         config=dict(trigger.config),
         timezone=trigger.timezone,
+    )
+
+
+def _state_row(task: Task) -> TaskStateRow:
+    return TaskStateRow(
+        next_due=task.next_due,
+        next_due_all_day=task.next_due_all_day,
+        updated_at=task.updated_at,
     )
 
 
@@ -119,7 +128,7 @@ class TaskRepository:
             created_at=task.created_at,
             updated_at=task.updated_at,
             triggers=[_trigger_row(t) for t in task.triggers],
-            state=TaskStateRow(next_due=task.next_due, updated_at=task.updated_at),
+            state=_state_row(task),
         )
         self._session.add(row)
 
@@ -156,9 +165,13 @@ class TaskRepository:
         row.updated_at = task.updated_at
         self._sync_triggers(row, task.triggers)
         if row.state is None:
-            row.state = TaskStateRow(next_due=task.next_due, updated_at=task.updated_at)
-        elif row.state.next_due != task.next_due:
+            row.state = _state_row(task)
+        elif (row.state.next_due, row.state.next_due_all_day) != (
+            task.next_due,
+            task.next_due_all_day,
+        ):
             row.state.next_due = task.next_due
+            row.state.next_due_all_day = task.next_due_all_day
             row.state.updated_at = task.updated_at
 
     def delete(self, task_id: UUID, at: datetime) -> None:

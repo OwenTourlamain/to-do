@@ -1,0 +1,19 @@
+{#- The fields that describe a task, shared by the new and edit pages. `values` holds their text. -#}
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<label for="title">Title</label>
+<input id="title" name="title" value="{{ values.title }}" maxlength="500" pattern=".*\S.*" title="Enter a title" autocomplete="off" required>
+
+<div class="due-fields">
+  <div>
+    <label for="due-date">Due date</label>
+    <input id="due-date" type="date" name="due_date" value="{{ values.due_date }}">
+  </div>
+  <div>
+    <label for="due-time">Time (optional)</label>
+    <input id="due-time" type="time" name="due_time" value="{{ values.due_time }}">
+  </div>
+</div>
+
+<label for="notes">Notes</label>
+<textarea id="notes" name="notes" rows="5" maxlength="20000">
+{{ values.notes }}</textarea>

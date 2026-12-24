@@ -1,11 +1,16 @@
 {% extends "base.html" %}
 
-{% macro row(task, done) %}
+{% macro row(view, done) %}
+{% set task = view.task %}
 <li class="task{% if done %} task--done{% endif %}">
   <form method="post" action="/tasks/{{ task.id }}/{{ 'reopen' if done else 'complete' }}">
     <button class="tick" aria-label="{{ 'Reopen' if done else 'Complete' }} {{ task.title }}" title="{{ 'Reopen' if done else 'Complete' }}">{% if done %}&#10003;{% endif %}</button>
   </form>
-  <span class="title">{{ task.title }}</span>
+  <div class="body">
+    <a class="title" href="/tasks/{{ task.id }}" hx-boost="false">{{ task.title }}</a>
+    {% if view.due and not done %}<span class="due{% if view.overdue %} due--overdue{% endif %}">{% if view.overdue %}Overdue: {% endif %}{{ view.due }}</span>{% endif %}
+    {% if task.notes %}<span class="notes">{{ task.notes }}</span>{% endif %}
+  </div>
   <form method="post" action="/tasks/{{ task.id }}/delete" hx-confirm="Delete “{{ task.title }}”?">
     <button class="delete" aria-label="Delete {{ task.title }}">Delete</button>
   </form>
@@ -18,10 +23,12 @@
   <main hx-boost="true" hx-push-url="false" hx-target="#open-tasks" hx-swap="outerHTML"
         hx-select="#open-tasks" hx-select-oob="#done-tasks,#done-count,#user-picker">
     <form class="add-task" method="post" action="/tasks" hx-on::after-request="if (event.detail.successful) this.reset()">
-      <input name="title" value="{{ add_task_title or '' }}" aria-label="New task" placeholder="New task"
+      <input name="title" value="{{ add_task.title }}" aria-label="New task" placeholder="New task"
              maxlength="500" pattern=".*\S.*" title="Enter a title" autocomplete="off" required>
+      <input type="date" name="due_date" value="{{ add_task.due_date }}" aria-label="Due date (optional)">
       <button>Add</button>
     </form>
+    <p class="more"><a href="/tasks/new" hx-boost="false">Add with a time or notes</a></p>
     {% if add_task_error %}<p class="error" role="alert">{{ add_task_error }}</p>{% endif %}
 
     <ul class="tasks" id="open-tasks">

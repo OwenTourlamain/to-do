@@ -13,6 +13,8 @@ from todo_server.identity import CurrentUser, remember_user
 from todo_server.models import CompletionSource, TaskStatus, User
 from todo_server.services import tasks as task_service
 from todo_server.services.users import InvalidUserName, add_user
+from todo_server.web.forms import fill_task_form, read_task_form
+from todo_server.web.views import view_task
 
 router = APIRouter(include_in_schema=False)
 
@@ -46,15 +48,30 @@ def _tasks_page(
     with request.app.state.db.unit_of_work() as uow:
         open_tasks = task_service.list_tasks(uow, user, TaskStatus.ACTIVE)
         done_tasks = task_service.list_tasks(uow, user, TaskStatus.DONE)
+    context.setdefault("add_task", {})
+    now, tz = utc_now(), task_service.user_timezone(user)
     return _page(
         request,
         "tasks.html",
         user,
         status_code=status_code,
-        open_tasks=open_tasks,
-        done_tasks=done_tasks,
+        open_tasks=[view_task(task, now, tz) for task in open_tasks],
+        done_tasks=[view_task(task, now, tz) for task in done_tasks],
         **context,
     )
+
+
+def _task_page(
+    request: Request, user: User, task_id: UUID, *, status_code: int = 200, **context: Any
+) -> HTMLResponse | RedirectResponse:
+    """One task's own page, or the list if it isn't there (deleted, or another user's)."""
+    try:
+        with request.app.state.db.unit_of_work() as uow:
+            task = task_service.get_task(uow, user, task_id)
+    except task_service.TaskNotFound:
+        return RedirectResponse("/", status_code=303)
+    context.setdefault("values", fill_task_form(task_service.details_of(task, user)))
+    return _page(request, "task.html", user, status_code=status_code, task=task, **context)
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -68,14 +85,51 @@ def index(request: Request, user: CurrentUser) -> HTMLResponse:
 
 @router.post("/tasks", response_model=None)
 def create_task(request: Request, form: Form, user: CurrentUser) -> HTMLResponse | RedirectResponse:
-    title = form.get("title", "")
     try:
         with request.app.state.db.unit_of_work() as uow:
-            task_service.create_task(uow, user, title, now=utc_now())
+            task_service.create_task(uow, user, read_task_form(form), now=utc_now())
     except task_service.InvalidTask as error:
-        return _tasks_page(
-            request, user, status_code=422, add_task_error=str(error), add_task_title=title
-        )
+        return _tasks_page(request, user, status_code=422, add_task_error=str(error), add_task=form)
+    return RedirectResponse("/", status_code=303)
+
+
+@router.get("/tasks/new", response_class=HTMLResponse)
+def new_task(request: Request, user: CurrentUser) -> HTMLResponse:
+    values = fill_task_form(task_service.TaskDetails(title=""))
+    return _page(request, "task_new.html", user, values=values)
+
+
+@router.post("/tasks/new", response_model=None)
+def create_detailed_task(
+    request: Request, form: Form, user: CurrentUser
+) -> HTMLResponse | RedirectResponse:
+    try:
+        with request.app.state.db.unit_of_work() as uow:
+            task_service.create_task(uow, user, read_task_form(form), now=utc_now())
+    except task_service.InvalidTask as error:
+        return _page(request, "task_new.html", user, status_code=422, values=form, error=str(error))
+    return RedirectResponse("/", status_code=303)
+
+
+@router.get("/tasks/{task_id}", response_model=None)
+def show_task(
+    request: Request, user: CurrentUser, task_id: UUID
+) -> HTMLResponse | RedirectResponse:
+    return _task_page(request, user, task_id)
+
+
+@router.post("/tasks/{task_id}", response_model=None)
+def edit_task(
+    request: Request, form: Form, user: CurrentUser, task_id: UUID
+) -> HTMLResponse | RedirectResponse:
+    try:
+        with (
+            suppress(task_service.TaskNotFound),
+            request.app.state.db.unit_of_work() as uow,
+        ):
+            task_service.edit_task(uow, user, task_id, read_task_form(form), now=utc_now())
+    except task_service.InvalidTask as error:
+        return _task_page(request, user, task_id, status_code=422, values=form, error=str(error))
     return RedirectResponse("/", status_code=303)
 
 
