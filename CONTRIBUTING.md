@@ -57,6 +57,8 @@ uv run ruff check && uv run ruff format --check
 
 Configuration is by environment variables; see `server/.env.example`.
 
+To see the app full of made-up data, run `uv run python scripts/demo.py`. It uses its own database, on port 8001; add `reset` to put the sample data back.
+
 ## Code layout
 
 The server is layered, and `tests/test_architecture.py` enforces it:
