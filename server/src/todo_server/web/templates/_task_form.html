@@ -21,7 +21,24 @@
 
 <div class="repeat-fields for-recurring">
   <label for="repeat-count">Repeats</label>
-  <div>{{ interval("repeat") }} after it&rsquo;s done</div>
+  <div>
+    <span class="not-custom">{{ interval("repeat") }}</span>
+    <select name="repeat_mode" aria-label="How it repeats">
+      <option value="after"{% if values.repeat_mode == "after" %} selected{% endif %}>after it&rsquo;s done</option>
+      <option value="schedule"{% if values.repeat_mode == "schedule" %} selected{% endif %}>on a fixed schedule</option>
+      {% if values.repeat_mode == "custom" %}<option value="custom" selected>on a custom schedule</option>{% endif %}
+    </select>
+    {% if values.repeat_mode == "custom" %}<input type="hidden" name="custom_rule" value="{{ values.custom_rule }}">{% endif %}
+  </div>
+  <div class="weekdays for-weekly">
+    {% for day, name in [("MO", "Mon"), ("TU", "Tue"), ("WE", "Wed"), ("TH", "Thu"), ("FR", "Fri"), ("SA", "Sat"), ("SU", "Sun")] %}
+    <label><input type="checkbox" name="day_{{ day }}"{% if values["day_" ~ day] %} checked{% endif %}> {{ name }}</label>
+    {% endfor %}
+  </div>
+  <select class="for-monthly" name="month_by" aria-label="Day of the month">
+    <option value="date">on the same date, like the 14th</option>
+    <option value="weekday"{% if values.month_by == "weekday" %} selected{% endif %}>on the same weekday, like the second Tuesday</option>
+  </select>
 </div>
 
 <div class="repeat-fields for-habit">

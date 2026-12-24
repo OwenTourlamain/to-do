@@ -24,7 +24,17 @@ from todo_server.models import (
     User,
     Waiting,
 )
-from todo_server.scheduling import Interval, IntervalUnit, due_on, is_stale, local_parts, next_due
+from todo_server.scheduling import (
+    Interval,
+    IntervalUnit,
+    add_rule_time,
+    due_on,
+    first_occurrence,
+    is_stale,
+    local_parts,
+    next_due,
+    split_rule_time,
+)
 
 MAX_TITLE_LENGTH = 500
 MAX_NOTES_LENGTH = 20_000
@@ -48,6 +58,7 @@ class TaskDetails:
     due_date: date | None = None  # when it is next due, if it repeats
     due_time: time | None = None
     repeat_after: str | None = None  # an interval such as P3D, counted from the last completion
+    repeat_rule: str | None = None  # or a fixed schedule: an RRULE such as FREQ=WEEKLY;BYDAY=MO
     target_interval: str | None = None  # how often to do a habit, such as P2D
 
 
@@ -55,6 +66,9 @@ def details_of(task: Task, user: User) -> TaskDetails:
     """The details that describe `task` as it is now, as a starting point for editing it."""
     due_date, due_time = local_parts(task.due, user_timezone(user)) if task.due else (None, None)
     config = {trigger.kind: trigger.config for trigger in task.triggers}
+    rule = config.get(TriggerKind.SCHEDULE, {}).get("rrule")
+    if rule:
+        rule, due_time = split_rule_time(rule)
     return TaskDetails(
         title=task.title,
         notes=task.notes,
@@ -62,6 +76,7 @@ def details_of(task: Task, user: User) -> TaskDetails:
         due_date=due_date,
         due_time=due_time,
         repeat_after=config.get(TriggerKind.AFTER_COMPLETION, {}).get("interval"),
+        repeat_rule=rule,
         target_interval=task.target_interval,
     )
 
@@ -70,7 +85,9 @@ def with_behaviour(details: TaskDetails, behaviour: Behaviour) -> TaskDetails:
     """The same details for another kind of task, without the ones that no longer apply."""
     if details.behaviour is behaviour:
         return details
-    details = replace(details, behaviour=behaviour, repeat_after=None, target_interval=None)
+    details = replace(
+        details, behaviour=behaviour, repeat_after=None, repeat_rule=None, target_interval=None
+    )
     if behaviour in (Behaviour.ONCE, Behaviour.RECURRING):
         return details
     return replace(details, due_date=None, due_time=None)
@@ -100,7 +117,7 @@ def create_task(uow: UnitOfWork, user: User, details: TaskDetails, *, now: datet
         created_at=now,
         updated_at=now,
     )
-    task = _scheduled(task, details, user)
+    task = _scheduled(task, details, user, now)
     uow.tasks.add(task)
     return task
 
@@ -123,7 +140,7 @@ def edit_task(
         updated_at=now,
     )
     if replace(details, title=before.title, notes=before.notes) != before:
-        task = _scheduled(task, details, user)
+        task = _scheduled(task, details, user, now)
     uow.tasks.update(task)
     return task
 
@@ -146,18 +163,46 @@ def _checked(details: TaskDetails, user: User, now: datetime) -> TaskDetails:
     )
     match details.behaviour:
         case Behaviour.RECURRING:
-            _checked_interval(details.repeat_after)
             if not details.due_date:
                 details = replace(details, due_date=now.astimezone(user_timezone(user)).date())
+            if details.repeat_rule and details.repeat_after:
+                raise InvalidTask("Repeat on a schedule or after it's done, not both.")
+            if details.repeat_rule:
+                details = _checked_rule(details, user, now)
+            else:
+                _checked_interval(details.repeat_after)
         case Behaviour.HABIT:
             _checked_interval(details.target_interval)
-    if details.repeat_after and details.behaviour is not Behaviour.RECURRING:
+    if (
+        details.repeat_after or details.repeat_rule
+    ) and details.behaviour is not Behaviour.RECURRING:
         raise InvalidTask("Only recurring tasks can repeat.")
     if details.target_interval and details.behaviour is not Behaviour.HABIT:
         raise InvalidTask("Only habits have a target interval.")
     if details.due_date and details.behaviour not in (Behaviour.ONCE, Behaviour.RECURRING):
         raise InvalidTask("Only one-off and recurring tasks can have a due date.")
     return details
+
+
+def _checked_rule(details: TaskDetails, user: User, now: datetime) -> TaskDetails:
+    """Keep one time of day in `due_time`, and several in the rule itself."""
+    try:
+        rule, at = split_rule_time(details.repeat_rule or "")
+        if "BYHOUR" in rule:
+            details = replace(details, repeat_rule=rule, due_time=None)
+        else:
+            details = replace(details, repeat_rule=rule, due_time=at or details.due_time)
+        due = _first_on_schedule(details, user, now)
+    except (ValueError, TypeError) as error:
+        raise InvalidTask("That repeat schedule isn't one this app understands.") from error
+    if due is None:
+        raise InvalidTask("That repeat schedule has no dates left.")
+    return details
+
+
+def _first_on_schedule(details: TaskDetails, user: User, now: datetime) -> Due | None:
+    rule = add_rule_time(details.repeat_rule, details.due_time)
+    return first_occurrence(rule, details.due_date, now, user_timezone(user))
 
 
 def _checked_interval(text: str | None) -> Interval:
@@ -178,11 +223,20 @@ def _minute(at: time | None) -> time | None:
     return at.replace(second=0, microsecond=0) if at else None
 
 
-def _scheduled(task: Task, details: TaskDetails, user: User) -> Task:
+def _scheduled(task: Task, details: TaskDetails, user: User, now: datetime) -> Task:
     """The task with the trigger and due time that its details ask for."""
     if details.due_date is None:
         return replace(task, triggers=(), next_due=None, next_due_all_day=False)
     config: dict[str, str] = {}
+    if details.repeat_rule:
+        config["rrule"] = add_rule_time(details.repeat_rule, details.due_time)
+        config["start"] = details.due_date.isoformat()
+        trigger = Trigger(
+            id=uuid7(), kind=TriggerKind.SCHEDULE, config=config, timezone=user.timezone
+        )
+        return _with_due(
+            replace(task, triggers=(trigger,)), _first_on_schedule(details, user, now), now
+        )
     if details.repeat_after:
         kind = TriggerKind.AFTER_COMPLETION
         config["interval"] = details.repeat_after
@@ -355,7 +409,10 @@ def _finish(
     )
     task = replace(task, status=TaskStatus.ACTIVE, waiting=None)
     if task.behaviour is Behaviour.RECURRING:
-        task = _with_due(task, next_due(task.triggers, done_at=now), now)
+        due = next_due(task.triggers, done_at=now, due=task.due)
+        task = _with_due(task, due, now)
+        if due is None:  # the schedule has come to its end
+            task = replace(task, status=TaskStatus.DONE)
     elif task.behaviour is Behaviour.HABIT:
         task = replace(task, updated_at=now)
     else:
@@ -393,7 +450,7 @@ def undo_completion(
         raise InvalidTask("Only the latest entry can be undone.")
     uow.completions.undo(completion_id, at=now)
     if task.behaviour is Behaviour.RECURRING and latest[0].due:
-        task = _with_due(task, latest[0].due, now)
+        task = replace(_with_due(task, latest[0].due, now), status=_reopened(task.status))
     elif task.status is TaskStatus.DONE:
         task = replace(task, status=TaskStatus.ACTIVE, updated_at=now)
     else:
@@ -403,6 +460,10 @@ def undo_completion(
     task = replace(task, last_done_at=done[0] if done else None)
     uow.tasks.update(task)
     return task
+
+
+def _reopened(status: TaskStatus) -> TaskStatus:
+    return TaskStatus.ACTIVE if status is TaskStatus.DONE else status
 
 
 def reopen_task(uow: UnitOfWork, user: User, task_id: UUID, *, now: datetime) -> Task:

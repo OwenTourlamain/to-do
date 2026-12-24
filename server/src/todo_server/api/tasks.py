@@ -36,6 +36,7 @@ class TaskCreate(BaseModel):
     due_date: date | None = None
     due_time: time | None = None
     repeat_after: str | None = None
+    repeat_rule: str | None = None
     target_interval: str | None = None
 
 
@@ -50,6 +51,7 @@ class TaskEdit(BaseModel):
     due_date: date | None = None
     due_time: time | None = None
     repeat_after: str | None = None
+    repeat_rule: str | None = None
     target_interval: str | None = None
 
 

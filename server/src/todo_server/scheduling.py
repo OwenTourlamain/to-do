@@ -13,6 +13,8 @@ from enum import StrEnum
 from typing import Self
 from zoneinfo import ZoneInfo
 
+from dateutil.rrule import rrule, rrulestr
+
 from todo_server.models import Due, Trigger, TriggerKind
 
 
@@ -83,16 +85,109 @@ def is_stale(
     return last_done_at is None or now >= due_after(interval, last_done_at, None, tz).at
 
 
-def next_due(triggers: tuple[Trigger, ...], *, done_at: datetime) -> Due | None:
+# Not hourly or faster: those are intervals after completion, or a daily rule with BYHOUR.
+_RULE_FREQUENCIES = {"DAILY", "WEEKLY", "MONTHLY", "YEARLY"}
+_RULE_PARTS = {
+    *("FREQ", "INTERVAL", "COUNT", "UNTIL", "WKST"),
+    *("BYDAY", "BYMONTHDAY", "BYYEARDAY", "BYWEEKNO", "BYMONTH", "BYSETPOS", "BYHOUR", "BYMINUTE"),
+}
+MAX_RULE_LENGTH = 200
+
+
+def split_rule(rule: str) -> dict[str, str]:
+    """An iCalendar recurrence rule (RRULE) as its parts, in order. Only checks its shape."""
+    parts: dict[str, str] = {}
+    for part in rule.strip().upper().removeprefix("RRULE:").split(";"):
+        name, _, value = part.partition("=")
+        if name not in _RULE_PARTS or name in parts or not value or len(rule) > MAX_RULE_LENGTH:
+            raise ValueError(f"not a supported repeat rule: {rule!r}")
+        parts[name] = value
+    if parts.get("FREQ") not in _RULE_FREQUENCIES:
+        raise ValueError("a repeat rule needs FREQ to be daily, weekly, monthly or yearly")
+    return parts
+
+
+def join_rule(parts: dict[str, str]) -> str:
+    return ";".join(f"{name}={value}" for name, value in parts.items())
+
+
+def split_rule_time(rule: str) -> tuple[str, time | None]:
+    """Take the time of day out of a rule, if it has exactly one."""
+    parts = split_rule(rule)
+    hour, minute = parts.get("BYHOUR", ""), parts.get("BYMINUTE", "0")
+    if not (hour.isdecimal() and minute.isdecimal()):
+        return join_rule(parts), None
+    at = time(int(hour), int(minute))
+    return join_rule({k: v for k, v in parts.items() if k not in ("BYHOUR", "BYMINUTE")}), at
+
+
+def add_rule_time(rule: str, at: time | None) -> str:
+    """The opposite of `split_rule_time`."""
+    if at is None:
+        return rule
+    return join_rule(split_rule(rule) | {"BYHOUR": str(at.hour), "BYMINUTE": str(at.minute)})
+
+
+def _occurrences(rule: str, start: date) -> rrule:
+    """The rule in local wall-clock time. Raises ValueError if it makes no sense."""
+    parts = split_rule(rule)
+    if any(not parts.get(name, "1").strip("0").isdecimal() for name in ("INTERVAL", "COUNT")):
+        raise ValueError("INTERVAL and COUNT must be at least 1")
+    if "COUNT" in parts and "UNTIL" in parts:
+        raise ValueError("use COUNT or UNTIL, not both")
+    if "BYMINUTE" in parts and "BYHOUR" not in parts:
+        raise ValueError("BYMINUTE needs BYHOUR")
+    if not re.fullmatch(r"(\d{8}(T\d{6})?)?", parts.get("UNTIL", "")):
+        raise ValueError("write UNTIL as a local date, such as 20271231")
+    return rrulestr(join_rule(parts), dtstart=datetime.combine(start, time()))
+
+
+def next_occurrence(rule: str, start: date, after: datetime, tz: ZoneInfo) -> Due | None:
+    """The first time the rule asks for later than `after`, or None if it has ended.
+
+    `start` anchors rules such as "every 2 weeks". Rules without BYHOUR are for whole days.
+    """
+    all_day = "BYHOUR" not in split_rule(rule)
+    # Start looking a little early, as local times can repeat or be skipped when clocks change.
+    earliest = after.astimezone(tz).replace(tzinfo=None) - timedelta(hours=3)
+    for local in _occurrences(rule, start).xafter(earliest, inc=True):
+        due = due_on(local.date(), None if all_day else local.time(), tz)
+        if due.at > after:
+            return due
+    return None
+
+
+def first_occurrence(rule: str, start: date, now: datetime, tz: ZoneInfo) -> Due | None:
+    """When a new schedule is first due: from `start` on, leaving out times already gone."""
+    begin = due_on(start, None, tz).at
+    if "BYHOUR" in split_rule(rule):
+        begin = max(begin, now)
+    else:
+        begin = max(begin, due_on(now.astimezone(tz).date(), None, tz).at)
+    return next_occurrence(rule, start, begin - timedelta(microseconds=1), tz)
+
+
+def next_due(
+    triggers: tuple[Trigger, ...], *, done_at: datetime, due: Due | None = None
+) -> Due | None:
     """When a recurring task is next due, having just been done or skipped.
+
+    `due` is the turn that this was for, which may still be in the future.
 
     The soonest of what its triggers ask for; None if none of them can say.
     """
-    dues = [_next_for_trigger(trigger, done_at) for trigger in triggers]
-    return min((due for due in dues if due), key=lambda due: due.at, default=None)
+    dues = [_next_for_trigger(trigger, done_at, due) for trigger in triggers]
+    return min((found for found in dues if found), key=lambda found: found.at, default=None)
 
 
-def _next_for_trigger(trigger: Trigger, done_at: datetime) -> Due | None:
+def _next_for_trigger(trigger: Trigger, done_at: datetime, due: Due | None) -> Due | None:
+    if trigger.kind is TriggerKind.SCHEDULE:
+        return next_occurrence(
+            trigger.config["rrule"],
+            date.fromisoformat(trigger.config["start"]),
+            max(done_at, due.at) if due else done_at,
+            ZoneInfo(trigger.timezone or "UTC"),
+        )
     if trigger.kind is not TriggerKind.AFTER_COMPLETION:
         return None
     at = trigger.config.get("time")

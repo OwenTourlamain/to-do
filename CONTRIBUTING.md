@@ -63,6 +63,7 @@ The server is layered, and `tests/test_architecture.py` enforces it:
 
 - `models/`: domain entities (frozen dataclasses) and enums, with no dependencies on the rest of the app.
 - `db/`: everything about storage. Other code imports only its facade (`Database`, `UnitOfWork` and the errors); repositories return domain models, never ORM rows. Only this package may import SQLAlchemy or Alembic.
+- `scheduling.py`: when tasks are due, as pure functions. Its test cases are data, in `tests/fixtures/scheduling.json`.
 - `services/`: use cases, working through a `UnitOfWork`.
 - `api/` and `web/`: the JSON API and the HTML UI.
 

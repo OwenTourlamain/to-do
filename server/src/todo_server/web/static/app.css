@@ -96,6 +96,11 @@ footer {
 .task-form:not(:has([value="habit"]:checked)) .for-habit,
 .task-form:not(:has([value="someday"]:checked)) .for-someday,
 .task-form:not(:has([value="once"]:checked, [value="recurring"]:checked)) .for-dated { display: none; }
+.repeat-fields:not(:has([value="schedule"]:checked):has([name="repeat_unit"] option:nth-child(3):checked)) .for-weekly,
+.repeat-fields:not(:has([value="schedule"]:checked):has([name="repeat_unit"] option:nth-child(4):checked)) .for-monthly,
+.repeat-fields:has([value="custom"]:checked) .not-custom { display: none; }
+.weekdays { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; }
+.weekdays label { margin: 0; font-weight: 400; }
 .hint { margin: 0; color: #666; font-size: 0.9rem; }
 
 h2 { margin: 2rem 0 0.5rem; font-size: 1.15rem; }

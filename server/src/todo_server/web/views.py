@@ -5,7 +5,8 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from todo_server.models import Completion, CompletionKind, Due, Task, TriggerKind
-from todo_server.scheduling import Interval, is_overdue
+from todo_server.scheduling import Interval, is_overdue, split_rule_time
+from todo_server.web.repeats import describe_rule
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -68,6 +69,8 @@ def _describe_habit(task: Task, today: date, tz: ZoneInfo) -> str | None:
 
 def _describe_repeat(task: Task) -> str | None:
     for trigger in task.triggers:
+        if trigger.kind is TriggerKind.SCHEDULE:
+            return describe_rule(split_rule_time(trigger.config["rrule"])[0])
         if trigger.kind is TriggerKind.AFTER_COMPLETION:
             interval = Interval.parse(trigger.config["interval"])
             return f"repeats {describe_interval(interval)} after it's done"

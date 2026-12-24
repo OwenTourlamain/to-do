@@ -6,10 +6,21 @@ from datetime import date, time
 from todo_server.models import Behaviour
 from todo_server.scheduling import Interval, IntervalUnit
 from todo_server.services.tasks import InvalidTask, TaskDetails
+from todo_server.web.repeats import WEEKDAYS, build_rule, fill_rule
+
+_RULE_FIELDS = (
+    *("due_date", "repeat_mode", "repeat_count", "repeat_unit", "month_by"),
+    *(f"day_{day}" for day in WEEKDAYS),
+)
 
 
-def read_task_form(form: Mapping[str, str]) -> TaskDetails:
-    """Fields that the chosen kind of task doesn't use are hidden on the form, so ignore them."""
+def read_task_form(
+    form: Mapping[str, str], *, today: date, current: TaskDetails | None = None
+) -> TaskDetails:
+    """Fields that the chosen kind of task doesn't use are hidden on the form, so ignore them.
+
+    `current` is what the form was filled in from, when editing.
+    """
     try:
         behaviour = Behaviour(form.get("behaviour", Behaviour.ONCE))
     except ValueError as error:
@@ -18,15 +29,38 @@ def read_task_form(form: Mapping[str, str]) -> TaskDetails:
     if behaviour in (Behaviour.ONCE, Behaviour.RECURRING):
         due_date = read_date(form, "due_date")
         due_time = _parse(time, form.get("due_time"), "Enter the time as hours:minutes.")
+    repeat_after = repeat_rule = None
+    if behaviour is Behaviour.RECURRING:
+        if form.get("repeat_mode", "after") == "after":
+            repeat_after = _interval(form, "repeat")
+        else:
+            repeat_rule = _rule(form, due_date or today, current)
     return TaskDetails(
         title=form.get("title", ""),
         notes=form.get("notes"),
         behaviour=behaviour,
         due_date=due_date,
         due_time=due_time,
-        repeat_after=_interval(form, "repeat") if behaviour is Behaviour.RECURRING else None,
+        repeat_after=repeat_after,
+        repeat_rule=repeat_rule,
         target_interval=_interval(form, "target") if behaviour is Behaviour.HABIT else None,
     )
+
+
+def _rule(form: Mapping[str, str], start: date, current: TaskDetails | None) -> str:
+    if form.get("repeat_mode") == "custom":
+        return form.get("custom_rule", "")
+    # A rule for the 31st shows its next date, which may be the 30th, so making the rule
+    # again from an untouched form could change it.
+    if current and current.repeat_rule:
+        shown = fill_task_form(current)
+        if all(form.get(name, "") == shown.get(name, "") for name in _RULE_FIELDS):
+            return current.repeat_rule
+    every = Interval.parse(_interval(form, "repeat"))
+    try:
+        return build_rule(every, form, start)
+    except ValueError as error:
+        raise InvalidTask("A fixed schedule repeats in days, weeks, months or years.") from error
 
 
 def read_date(form: Mapping[str, str], name: str) -> date | None:
@@ -35,15 +69,22 @@ def read_date(form: Mapping[str, str], name: str) -> date | None:
 
 def fill_task_form(details: TaskDetails) -> dict[str, str]:
     repeat = Interval.parse(details.repeat_after or "P1W")
+    fields = {
+        "repeat_mode": "after",
+        "repeat_count": str(repeat.count),
+        "repeat_unit": str(repeat.unit),
+    }
+    if details.repeat_rule:
+        known = fill_rule(details.repeat_rule)
+        fields |= {"repeat_mode": "schedule"} | known if known else {"repeat_mode": "custom"}
+        fields["custom_rule"] = details.repeat_rule
     target = Interval.parse(details.target_interval or "P1D")
-    return {
+    return fields | {
         "title": details.title,
         "notes": details.notes or "",
         "behaviour": details.behaviour,
         "due_date": details.due_date.isoformat() if details.due_date else "",
         "due_time": details.due_time.isoformat("minutes") if details.due_time else "",
-        "repeat_count": str(repeat.count),
-        "repeat_unit": repeat.unit,
         "target_count": str(target.count),
         "target_unit": target.unit,
     }

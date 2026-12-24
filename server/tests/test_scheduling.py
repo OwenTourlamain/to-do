@@ -10,7 +10,16 @@ import pytest
 
 from todo_server.ids import uuid7
 from todo_server.models import Due, Trigger, TriggerKind
-from todo_server.scheduling import Interval, due_on, is_overdue, is_stale, local_parts, next_due
+from todo_server.scheduling import (
+    Interval,
+    due_on,
+    first_occurrence,
+    is_overdue,
+    is_stale,
+    local_parts,
+    next_due,
+    split_rule,
+)
 
 CASES = json.loads((Path(__file__).parent / "fixtures" / "scheduling.json").read_text("utf-8"))
 
@@ -66,3 +75,48 @@ def test_habit_is_stale(case: dict[str, Any]) -> None:
     last = datetime.fromisoformat(done) if done else None
     interval, tz = Interval.parse(case["interval"]), ZoneInfo(case["timezone"])
     assert is_stale(interval, last, now, tz) is case["stale"]
+
+
+@cases("schedule")
+def test_next_due_on_a_schedule(case: dict[str, Any]) -> None:
+    all_day = "BYHOUR" not in case["rrule"]
+    trigger = Trigger(
+        id=uuid7(),
+        kind=TriggerKind.SCHEDULE,
+        config={"rrule": case["rrule"], "start": case["start"]},
+        timezone=case["timezone"],
+    )
+    found = next_due(
+        (trigger,),
+        done_at=datetime.fromisoformat(case["done_at"]),
+        due=Due(at=datetime.fromisoformat(case["due_at"]), all_day=all_day),
+    )
+    expected = case["next_due_at"]
+    assert found == (
+        Due(at=datetime.fromisoformat(expected), all_day=all_day) if expected else None
+    )
+
+
+@pytest.mark.parametrize(
+    ("rule", "start", "expected"),
+    [
+        ("FREQ=DAILY", "2026-12-24", "2026-12-24T00:00Z"),
+        ("FREQ=DAILY;BYHOUR=8", "2026-12-24", "2026-12-25T08:00Z"),  # 08:00 has gone
+        ("FREQ=DAILY;BYHOUR=18", "2026-12-24", "2026-12-24T18:00Z"),
+        ("FREQ=WEEKLY;INTERVAL=2;BYDAY=WE", "2026-12-02", "2026-12-30T00:00Z"),
+        ("FREQ=WEEKLY;BYDAY=WE", "2027-02-01", "2027-02-03T00:00Z"),
+    ],
+)
+def test_first_occurrence(rule: str, start: str, expected: str) -> None:
+    now = datetime.fromisoformat("2026-12-24T15:00Z")
+    due = first_occurrence(rule, date.fromisoformat(start), now, ZoneInfo("Europe/London"))
+    assert due is not None and due.at == datetime.fromisoformat(expected)
+
+
+@pytest.mark.parametrize(
+    "rule",
+    ["", "DAILY", "FREQ=HOURLY", "FREQ=DAILY;FREQ=DAILY", "FREQ=DAILY;BYSECOND=1", "BYDAY=MO"],
+)
+def test_unsupported_rules(rule: str) -> None:
+    with pytest.raises(ValueError, match="repeat rule"):
+        split_rule(rule)

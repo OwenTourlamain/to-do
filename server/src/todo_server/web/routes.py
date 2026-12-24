@@ -1,7 +1,7 @@
 """Web UI routes."""
 
 from contextlib import suppress
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Annotated, Any, Literal
 from urllib.parse import parse_qsl
 from uuid import UUID
@@ -52,6 +52,10 @@ def _page(
         {"current_user": user, "users": users, **context},
         status_code=status_code,
     )
+
+
+def _today(user: User) -> date:
+    return utc_now().astimezone(task_service.user_timezone(user)).date()
 
 
 def _view(task: Task, user: User, now: datetime, latest: Completion | None = None) -> TaskView:
@@ -141,7 +145,9 @@ def index(request: Request, user: CurrentUser) -> HTMLResponse:
 def create_task(request: Request, form: Form, user: CurrentUser) -> HTMLResponse | RedirectResponse:
     try:
         with request.app.state.db.unit_of_work() as uow:
-            task_service.create_task(uow, user, read_task_form(form), now=utc_now())
+            task_service.create_task(
+                uow, user, read_task_form(form, today=_today(user)), now=utc_now()
+            )
     except task_service.InvalidTask as error:
         return _tasks_page(request, user, status_code=422, add_task_error=str(error), add_task=form)
     return RedirectResponse("/", status_code=303)
@@ -159,7 +165,9 @@ def create_detailed_task(
 ) -> HTMLResponse | RedirectResponse:
     try:
         with request.app.state.db.unit_of_work() as uow:
-            task_service.create_task(uow, user, read_task_form(form), now=utc_now())
+            task_service.create_task(
+                uow, user, read_task_form(form, today=_today(user)), now=utc_now()
+            )
     except task_service.InvalidTask as error:
         return _page(request, "task_new.html", user, status_code=422, values=form, error=str(error))
     return RedirectResponse("/", status_code=303)
@@ -181,7 +189,10 @@ def edit_task(
             suppress(task_service.TaskNotFound),
             request.app.state.db.unit_of_work() as uow,
         ):
-            task_service.edit_task(uow, user, task_id, read_task_form(form), now=utc_now())
+            task = task_service.get_task(uow, user, task_id, now=utc_now())
+            current = task_service.details_of(task, user)
+            details = read_task_form(form, today=_today(user), current=current)
+            task_service.edit_task(uow, user, task_id, details, now=utc_now())
     except task_service.InvalidTask as error:
         return _task_page(request, user, task_id, status_code=422, values=form, error=str(error))
     return RedirectResponse("/", status_code=303)
