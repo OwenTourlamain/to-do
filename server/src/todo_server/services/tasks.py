@@ -62,6 +62,8 @@ class TaskDetails:
     target_interval: str | None = None  # how often to do a habit, such as P2D
     show_days_before: int | None = None  # for a task with a due date
     next_step: str | None = None  # for a long-term project
+    important: bool = False
+    fixed_date: bool = False  # the date can't be moved
 
 
 def details_of(task: Task, user: User) -> TaskDetails:
@@ -82,6 +84,8 @@ def details_of(task: Task, user: User) -> TaskDetails:
         target_interval=task.target_interval,
         show_days_before=task.show_days_before,
         next_step=task.next_step,
+        important=task.important,
+        fixed_date=task.fixed_date,
     )
 
 
@@ -99,7 +103,14 @@ def with_behaviour(details: TaskDetails, behaviour: Behaviour) -> TaskDetails:
     )
     if behaviour in (Behaviour.ONCE, Behaviour.RECURRING):
         return details
-    return replace(details, due_date=None, due_time=None, show_days_before=None)
+    return replace(
+        details,
+        due_date=None,
+        due_time=None,
+        show_days_before=None,
+        fixed_date=False,
+        important=details.important and behaviour is not Behaviour.SOMEDAY,
+    )
 
 
 def needs_doing(task: Task, user: User, now: datetime) -> bool:
@@ -124,6 +135,8 @@ def create_task(uow: UnitOfWork, user: User, details: TaskDetails, *, now: datet
         target_interval=details.target_interval,
         show_days_before=details.show_days_before,
         next_step=details.next_step,
+        important=details.important,
+        fixed_date=details.fixed_date,
         created_by=user.id,
         created_at=now,
         updated_at=now,
@@ -150,6 +163,8 @@ def edit_task(
         target_interval=details.target_interval,
         show_days_before=details.show_days_before,
         next_step=details.next_step,
+        important=details.important,
+        fixed_date=details.fixed_date,
         updated_at=now,
     )
     if _schedule_of(details) != _schedule_of(before):
@@ -160,7 +175,15 @@ def edit_task(
 
 def _schedule_of(details: TaskDetails) -> TaskDetails:
     """Only the details that decide when the task is due."""
-    return replace(details, title="", notes=None, show_days_before=None, next_step=None)
+    return replace(
+        details,
+        title="",
+        notes=None,
+        show_days_before=None,
+        next_step=None,
+        important=False,
+        fixed_date=False,
+    )
 
 
 def _checked(details: TaskDetails, user: User, now: datetime) -> TaskDetails:
@@ -205,6 +228,10 @@ def _checked(details: TaskDetails, user: User, now: datetime) -> TaskDetails:
         raise InvalidTask("Only habits have a target interval.")
     if details.due_date and details.behaviour not in (Behaviour.ONCE, Behaviour.RECURRING):
         raise InvalidTask("Only one-off and recurring tasks can have a due date.")
+    if details.important and details.behaviour is Behaviour.SOMEDAY:
+        raise InvalidTask("Projects can't be marked as important.")
+    if details.fixed_date and not details.due_date:
+        raise InvalidTask("Choose a due date to fix.")
     if details.show_days_before is not None:
         if not 1 <= details.show_days_before <= 365:
             raise InvalidTask("Show it from 1 to 365 days before it's due.")
@@ -318,6 +345,38 @@ def _wake_if_time(uow: UnitOfWork, task: Task, now: datetime) -> Task:
     if task.waiting is None or task.waiting.until is None or now < task.waiting.until:
         return task
     task = replace(task, status=TaskStatus.ACTIVE, waiting=None, updated_at=now)
+    uow.tasks.update(task)
+    return task
+
+
+def move_task(
+    uow: UnitOfWork, user: User, task_id: UUID, day: date | None, *, now: datetime
+) -> Task:
+    """Put a task off (or bring it forward) to another day, at the same time of day.
+
+    A recurring task moves this turn only: later ones stay on its schedule. None takes the
+    date off a one-off task.
+    """
+    task = get_task(uow, user, task_id, now=now)
+    details = details_of(task, user)
+    if task.status is TaskStatus.DONE:
+        raise InvalidTask("This task is already done.")
+    if task.behaviour not in (Behaviour.ONCE, Behaviour.RECURRING):
+        raise InvalidTask("Only tasks with a due date can be moved.")
+    if task.fixed_date:
+        raise InvalidTask("This task has a fixed date.")
+    if day and not 2000 <= day.year <= 2999:
+        raise InvalidTask("Choose a year between 2000 and 2999.")
+    if task.behaviour is Behaviour.ONCE:
+        time_of_day = details.due_time if day else None
+        early = details.show_days_before if day else None
+        details = replace(details, due_date=day, due_time=time_of_day, show_days_before=early)
+        return edit_task(uow, user, task_id, details, now=now)
+    if day is None:
+        raise InvalidTask("Choose a date.")
+    tz = user_timezone(user)
+    at = local_parts(task.due, tz)[1] if task.due else None
+    task = _with_due(task, due_on(day, at, tz), now)
     uow.tasks.update(task)
     return task
 

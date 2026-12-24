@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en"{% if theme %} data-theme="{{ theme }}"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -9,8 +9,8 @@
 </head>
 <body>
   <header class="top">
-    {% include "_tabs.html" %}
-    {% include "_user_picker.html" %}
+    {% block top %}{% endblock %}
+    {% include "_menu.html" %}
   </header>
   {% block content %}{% endblock %}
   {% include "_env_badge.html" %}

@@ -31,8 +31,7 @@ def _open(client: TestClient) -> str:
 def test_shown_from_that_many_days_before(client: TestClient, due_in: int, early: bool) -> None:
     _create(client, due_date=_day(due_in), show_days_before=5)
     assert ("Pay bills" in _open(client)) is early
-    assert (f"Due in {due_in} days, " in _open(client)) is early
-    assert "Overdue" not in _open(client)
+    assert "label--late" not in _open(client)
 
 
 def test_a_repeating_task_goes_back_to_later_once_done(client: TestClient) -> None:

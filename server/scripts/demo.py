@@ -84,6 +84,8 @@ class Household:
         due: int | None = None,
         at: time | None = None,
         show: int | None = None,
+        important: bool = False,
+        fixed: bool = False,
         notes: str | None = None,
         done: int | None = None,
         note: str | None = None,
@@ -97,6 +99,8 @@ class Household:
             due_date=self.today + timedelta(days=due) if due is not None else None,
             due_time=at,
             show_days_before=show,
+            important=important,
+            fixed_date=fixed,
         )
         task = self._create(details, made)
         if done is not None:
@@ -113,6 +117,8 @@ class Household:
         after: str | None = None,
         at: time | None = None,
         show: int | None = None,
+        important: bool = False,
+        fixed: bool = False,
         notes: str | None = None,
         hour: int = 18,
         late: int = 0,
@@ -136,6 +142,8 @@ class Household:
             repeat_rule=rule,
             repeat_after=after,
             show_days_before=show,
+            important=important,
+            fixed_date=fixed,
         )
         task = self._create(details, since + 1)
         while task.status is TaskStatus.ACTIVE and task.due:
@@ -168,6 +176,7 @@ class Household:
         last: float | None,
         since: int = 0,
         hour: int = 19,
+        important: bool = False,
         notes: str | None = None,
         remarks: Sequence[str] = (),
         hold: str | None = None,
@@ -175,7 +184,13 @@ class Household:
     ) -> None:
         """Done roughly every `days` days since then, and most recently `last` hours ago."""
         task = self._create(
-            TaskDetails(title=title, notes=notes, behaviour=Behaviour.HABIT, target_interval=every),
+            TaskDetails(
+                title=title,
+                notes=notes,
+                behaviour=Behaviour.HABIT,
+                target_interval=every,
+                important=important,
+            ),
             since + 1,
         )
         if last is not None:
@@ -258,6 +273,7 @@ def _nell(home: Household) -> None:
     home.once(
         "Renew the car insurance",
         made=30,
+        important=True,
         due=-3,
         notes="Quote from last year is in the blue folder. Check whether Rafi is still a named "
         "driver.",
@@ -265,7 +281,9 @@ def _nell(home: Household) -> None:
     home.once("Send back the shoes that didn't fit", made=24, due=-16)
     home.once("Ring the dentist about Bea's appointment", made=5, due=-1, at=time(16, 30))
     home.once("Wrap Aunt Jo's present", made=6, due=0)
-    home.once("Put the garden waste bin out", made=2, due=0, at=time(20, 0))
+    home.once(
+        "Put the garden waste bin out", made=2, due=0, at=time(20, 0), important=True, fixed=True
+    )
     home.once(
         "Pack for the weekend away",
         made=12,
@@ -302,7 +320,8 @@ def _nell(home: Household) -> None:
         since=170,
         rule="FREQ=MONTHLY;BYMONTHDAY=28",
         show=5,
-        notes="Has to be paid on the day",
+        important=True,
+        fixed=True,
         hour=9,
     )
     home.repeating(
@@ -311,6 +330,7 @@ def _nell(home: Household) -> None:
         rule=f"FREQ=WEEKLY;BYDAY={home.weekday(-1)}",
         at=time(19, 30),
         show=1,
+        fixed=True,
         skip=0.08,
         skip_note="Collection cancelled",
         remarks=("Bin was overflowing", "Added next door's boxes"),

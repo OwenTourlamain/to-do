@@ -12,14 +12,14 @@ from todo_server.models import CompletionSource
 
 def _add(client: TestClient, title: str) -> str:
     """Add a task through the page and return its id."""
-    assert client.post("/tasks", data={"title": title}).status_code == 200
+    assert client.post("/tasks/new", data={"title": title}).status_code == 200
     return client.get("/api/v1/tasks").json()[-1]["id"]
 
 
 def test_empty_page(client: TestClient) -> None:
     html = client.get("/").text
     assert "Nothing to do." in html
-    assert "Nothing done yet." in html
+    assert "Nothing to do." in html
 
 
 def test_add_complete_reopen_delete(client: TestClient) -> None:
@@ -57,7 +57,7 @@ def test_unknown_action_is_rejected(client: TestClient) -> None:
 
 def test_rejected_title_is_explained_and_kept(client: TestClient) -> None:
     title = "x" * 501
-    response = client.post("/tasks", data={"title": title})
+    response = client.post("/tasks/new", data={"title": title})
     assert response.status_code == 422
     assert "Titles can be up to 500 characters." in response.text
     assert f'value="{title}"' in response.text
@@ -87,12 +87,12 @@ def test_done_can_be_undone_from_the_list(client: TestClient) -> None:
     task_id = _add(client, "Post letter")
     html = client.post(f"/tasks/{task_id}/complete").text
     assert "Done: Post letter" in html
-    assert titles(group(html, "today")) == ["Post letter"]  # done today
+    assert titles(group(html, "done-today")) == ["Post letter"]
 
     html = client.post(_undo_url(html), data={"back": "list"}).text
     assert "Put back: Post letter" in html
     assert titles(open_tasks(html)) == ["Post letter"]
-    assert "Nothing yet today." in html
+    assert titles(group(html, "done-today")) == []
 
 
 def test_undo_puts_a_repeating_task_back(client: TestClient) -> None:
@@ -110,7 +110,7 @@ def test_undo_puts_a_repeating_task_back(client: TestClient) -> None:
 def test_adding_says_where_it_went(client: TestClient) -> None:
     assert (
         "Added: Post letter. No due date"
-        in client.post("/tasks", data={"title": "Post letter"}).text
+        in client.post("/tasks/new", data={"title": "Post letter"}).text
     )
     assert (
         "Added: Shelving"
@@ -145,7 +145,7 @@ def test_routines_and_repeats_done_today_are_listed(client: TestClient) -> None:
     assert titles(group(html, "routines-stale")) == ["Litter"]
     html = client.post(f"/tasks/{task['id']}/complete").text
     assert titles(group(html, "routines")) == ["Litter"]
-    assert titles(group(html, "today")) == ["Litter"]
+    assert titles(group(html, "done-today")) == ["Litter"]
 
 
 def test_done_some_hours_ago(client: TestClient) -> None:

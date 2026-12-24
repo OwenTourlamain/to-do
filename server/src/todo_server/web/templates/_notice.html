@@ -8,8 +8,13 @@
       <input type="hidden" name="back" value="list">
       <button aria-label="Undo {{ notice.task.title }}">Undo</button>
     </form>
+    {% elif notice.did == "moved" %}
+    <form method="post" action="/tasks/{{ notice.task.id }}/move">
+      <input type="hidden" name="day" value="{{ notice.was or '' }}">
+      <button name="undo" value="1" aria-label="Undo {{ notice.task.title }}">Undo</button>
+    </form>
     {% elif notice.did in ("added", "saved") %}
-    <a href="/tasks/{{ notice.task.id }}" hx-boost="false" aria-label="Change {{ notice.task.title }}">Change</a>
+    <a href="/tasks/{{ notice.task.id }}" hx-boost="false" aria-label="Edit {{ notice.task.title }}">Edit</a>
     {% endif %}
   </div>
   {% endif %}

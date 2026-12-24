@@ -1,12 +1,11 @@
 {% extends "base.html" %}
 {% block title %}New task{% endblock %}
+{% block top %}<h1>New {{ "project" if values.behaviour == "someday" else "task" }}</h1>{% endblock %}
 {% block content %}
-  <p class="back"><a href="/">&larr; All tasks</a></p>
-  <h1>New task</h1>
   <main>
     <form class="task-form" method="post" action="/tasks/new">
       {% include "_task_form.html" %}
-      <button class="primary">Add {{ "project" if values.behaviour == "someday" else "task" }}</button>
+      <button class="primary">Add</button>
     </form>
   </main>
 {% endblock %}

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block top %}<h1>Settings</h1>{% endblock %}
+{% block content %}
+  <main>
+    <h2>Appearance</h2>
+    <form class="actions" method="post" action="/settings/theme">
+      {% for value, name in [("", "Same as device"), ("light", "Light"), ("dark", "Dark")] %}
+      <button name="theme" value="{{ value }}" aria-pressed="{{ "true" if value == (theme or "") else "false" }}">{{ name }}</button>
+      {% endfor %}
+    </form>
+
+    <h2>Users</h2>
+    <ul class="users">
+      {% for user in users %}<li>{{ user.name }}</li>{% endfor %}
+    </ul>
+    <form class="add-user" method="post" action="/users">
+      <label for="new-user">New user</label>
+      <input id="new-user" name="name" value="{{ add_user_name or '' }}" maxlength="200" autocomplete="off" required{% if add_user_error %} autofocus{% endif %}>
+      <button>Add</button>
+      {% if add_user_error %}<p class="error" role="alert">{{ add_user_error }}</p>{% endif %}
+    </form>
+
+    <p class="hint version">Version {{ settings.version }} ({{ settings.channel }})</p>
+  </main>
+{% endblock %}

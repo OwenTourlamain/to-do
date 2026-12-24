@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
+from pages import group, titles
 
 from todo_server.clock import utc_now
 from todo_server.models import CompletionSource
@@ -89,14 +90,14 @@ def test_pages(client: TestClient) -> None:
         "due_date": "2026-07-01",  # hidden for a habit, so ignored
     }
     assert ">Not done yet</span>" in client.post("/tasks/new", data=form).text
-    assert "<h2>Routines worth doing</h2>" in client.get("/").text
+    assert "<h2>Routines</h2>" in client.get("/").text
     [task] = client.get(TASKS).json()
     _do(client, task, days_ago=2)
     html = client.get("/").text
-    assert "due--stale" in html and ">2 days ago</span>" in html and "Aim for every day" in html
+    assert titles(group(html, "routines-stale")) == ["Stretch"] and ">2 days ago</span>" in html
     for _ in range(2):  # the second is a double click
         html = client.post(f"/tasks/{task['id']}/complete").text
-    assert ">Just now</span>" in html and "due--stale" not in html
+    assert ">Just now</span>" in html and titles(group(html, "routines")) == ["Stretch"]
     assert len(client.get(f"{TASKS}/{task['id']}/completions").json()) == 2
 
 
@@ -115,7 +116,8 @@ def test_stale_habits_come_first(client: TestClient) -> None:
         (timedelta(minutes=59), False, "59 minutes ago"),
         (timedelta(hours=1), True, "1 hour ago"),
         (timedelta(hours=19, minutes=50), True, "19 hours ago"),
-        (timedelta(hours=26), False, "26 hours ago"),
+        (timedelta(hours=26), True, "26 hours ago"),
+        (timedelta(hours=16), False, "Yesterday"),
         (timedelta(hours=48), True, "2 days ago"),
         (timedelta(hours=51), True, "2 days 3 hours ago"),
         (timedelta(hours=51), False, "2 days ago"),

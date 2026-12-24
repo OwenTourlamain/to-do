@@ -87,14 +87,19 @@ def fill_rule(rule: str) -> dict[str, str] | None:
     return None
 
 
+def _ordinal(day: int) -> str:
+    ending = {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th") if day not in (11, 12, 13) else "th"
+    return f"{day}{ending}"
+
+
 def describe_rule(rule: str) -> str:
     fields = fill_rule(rule)
     if fields is None:
-        return "repeats on a custom schedule"
+        return "Custom schedule"
     parts = split_rule(rule)
     unit = fields["repeat_unit"]
     count = fields["repeat_count"]
-    text = f"repeats every {unit.removesuffix('s') if count == '1' else f'{count} {unit}'}"
+    text = f"Every {unit.removesuffix('s') if count == '1' else f'{count} {unit}'}"
     by_day, month_day = parts.get("BYDAY", ""), parts.get("BYMONTHDAY", "").split(",")[-1]
     match unit:
         case "weeks":
@@ -102,7 +107,7 @@ def describe_rule(rule: str) -> str:
         case "months" if by_day:
             return f"{text} on the {_NTH[by_day[:-2]]} {WEEKDAYS[by_day[-2:]]}"
         case "months":
-            return f"{text} on day {month_day}"
+            return f"{text} on the {_ordinal(int(month_day))}"
         case "years":
             return f"{text} on {month_day} {date(2000, int(parts['BYMONTH']), 1):%b}"
     return text

@@ -78,7 +78,7 @@ def test_only_your_own_tasks_can_be_edited(client: TestClient) -> None:
         sam = str(uow.users.list()[1].id)
     client.post("/users/current", data={"user_id": sam})
     assert client.patch(f"{TASKS}/{task['id']}", json={"title": "x"}).status_code == 404
-    assert "<h1>Tasks</h1>" in client.get(f"/tasks/{task['id']}").text
+    assert "<h1>To do</h1>" in client.get(f"/tasks/{task['id']}").text
     client.post(f"/tasks/{task['id']}", data={"title": "x"})
     with client.app.state.db.unit_of_work() as uow:
         assert [t.title for t in uow.tasks.list()] == ["Post letter"]
@@ -90,7 +90,7 @@ def test_only_your_own_tasks_can_be_edited(client: TestClient) -> None:
 def test_add_and_edit_through_the_pages(client: TestClient) -> None:
     form = {"title": "Bins", "notes": "a <b>\nc", "due_date": "2020-01-02", "due_time": "07:30"}
     html = client.post("/tasks/new", data=form).text
-    assert "Overdue: Thu 2 Jan 2020, 07:30" in html
+    assert "Thu 2 Jan 2020, 07:30" in html
     [task] = client.get(TASKS).json()
 
     html = client.get(f"/tasks/{task['id']}").text
@@ -103,7 +103,7 @@ def test_add_and_edit_through_the_pages(client: TestClient) -> None:
 
 
 def test_quick_add_takes_a_date(client: TestClient) -> None:
-    client.post("/tasks", data={"title": "Bins", "due_date": "2026-07-01"})
+    client.post("/tasks/new", data={"title": "Bins", "due_date": "2026-07-01"})
     assert client.get(TASKS).json()[0]["next_due"] == "2026-06-30T23:00:00Z"
 
 

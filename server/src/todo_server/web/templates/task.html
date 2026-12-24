@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ task.title }}{% endblock %}
+{% block top %}<p class="back"><a href="{{ list_url }}">&larr; {{ "Projects" if task.behaviour == "someday" else "To do" }}</a></p>{% endblock %}
 {% block content %}
-  <p class="back"><a href="{{ list_url }}">&larr; All {{ "projects" if task.behaviour == "someday" else "tasks" }}</a></p>
   <h1>{{ task.title }}</h1>
   <main>
     {% if task.status == "done" %}
@@ -14,12 +14,12 @@
     <p class="elapsed{% if view.stale %} due--stale{% endif %}">{{ view.last_done }}</p>
     <p class="summary">{{ view.target }}</p>
     {% elif view.due or view.repeats %}
-    <p class="summary{% if view.overdue %} due--overdue{% endif %}">{% if view.overdue %}Overdue: {% endif %}{{ [view.due, view.repeats] | select | join(", ") }}</p>
+    <p class="summary{% if view.overdue %} due--overdue{% endif %}">{{ [view.label, view.due if view.overdue, view.repeats] | select | join(", ") }}</p>
     {% endif %}
     {% if view.waiting %}
     <form class="actions" method="post" action="/tasks/{{ task.id }}/resume">
       <p>{{ view.waiting }}</p>
-      <button>Stop waiting</button>
+      <button>Take off hold</button>
     </form>
     {% endif %}
     {% if action_error %}<p class="error" role="alert">{{ action_error }}</p>{% endif %}
@@ -27,9 +27,9 @@
     {% if task.behaviour == "someday" %}
     {% if task.next_step %}<p class="next-step"><strong>Next:</strong> {{ task.next_step }}</p>{% endif %}
     <form class="actions" method="post" action="/tasks/{{ task.id }}/progress">
-      <textarea name="note" rows="3" aria-label="What did you do?" placeholder="What did you do?" maxlength="20000">
+      <textarea name="note" rows="3" aria-label="Progress" placeholder="Progress" maxlength="20000">
 {{ note or "" }}</textarea>
-      <label class="when">What&rsquo;s next?
+      <label class="when">Next step
         <input name="next_step" value="{{ task.next_step or '' if next_step is not defined or next_step is none else next_step }}" maxlength="500" autocomplete="off"></label>
       <button class="primary">Log progress</button>
       <button formaction="/tasks/{{ task.id }}/complete">Finish project</button>
@@ -37,23 +37,23 @@
     {% else %}
     <form class="actions" method="post" action="/tasks/{{ task.id }}/complete">
       <input type="hidden" name="due" value="{{ task.next_due or '' }}">
-      <button class="primary">{{ "Done just now" if view.target else "Done" }}</button>
-      {% if task.behaviour == "recurring" %}<button formaction="/tasks/{{ task.id }}/skip">Skip this time</button>{% endif %}
+      <button class="primary">Mark done</button>
+      {% if task.behaviour == "recurring" %}<button formaction="/tasks/{{ task.id }}/skip">Skip</button>{% endif %}
       <details class="earlier-fields"{% if action_error or request.query_params.get("earlier") %} open{% endif %}>
-        <summary>Done earlier, or add a note</summary>
+        <summary>Done earlier</summary>
         <div class="fields">
           <label for="note">Note (optional)</label>
           <input id="note" name="note" value="{{ note or '' }}" maxlength="20000" autocomplete="off">
-          <p id="ago">I did it</p>
+          <p id="ago">When</p>
           <div class="ago" role="group" aria-labelledby="ago">
             {% for hours, text in [(1, "1 hour ago"), (3, "3 hours ago"), (12, "12 hours ago"), (24, "24 hours ago")] %}
             <button name="hours_ago" value="{{ hours }}">{{ text }}</button>
             {% endfor %}
           </div>
-          <label for="done-at">Or at this time</label>
+          <label for="done-at">Date and time</label>
           <div class="ago">
             <input id="done-at" type="datetime-local" name="done_at" value="{{ done_at or '' }}" max="{{ local_now }}">
-            <button>Done then</button>
+            <button>Mark done</button>
           </div>
         </div>
       </details>
@@ -61,7 +61,7 @@
     {% endif %}
 
     <details class="hold"{% if wait %} open{% endif %}>
-      <summary>{{ "Change what it's waiting for" if task.waiting else "Put on hold" }}</summary>
+      <summary>{{ "Change hold" if task.waiting else "Put on hold" }}</summary>
       <form class="task-form" method="post" action="/tasks/{{ task.id }}/wait">
         <label for="reason">Waiting for (optional)</label>
         <input id="reason" name="reason" value="{{ (wait or hold).reason }}" maxlength="500" autocomplete="off">

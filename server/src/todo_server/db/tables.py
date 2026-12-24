@@ -59,6 +59,8 @@ class TaskRow(Base):
     status: Mapped[TaskStatus] = mapped_column(str_enum(TaskStatus, "status"))
     target_interval: Mapped[str | None] = mapped_column(String(16))
     show_days_before: Mapped[int | None]
+    important: Mapped[bool] = mapped_column(server_default=false())
+    fixed_date: Mapped[bool] = mapped_column(server_default=false())
     next_step: Mapped[str | None] = mapped_column(Text)
     waiting_reason: Mapped[str | None] = mapped_column(Text)
     waiting_until: Mapped[datetime | None]

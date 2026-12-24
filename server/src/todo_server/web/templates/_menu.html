@@ -1,0 +1,24 @@
+{%- from "_icons.html" import icon -%}
+{%- set path = request.url.path -%}
+{%- if path == "/projects" or (task or values or {}).behaviour == "someday" %}{% set at = "projects" -%}
+{%- elif path == "/settings" or path == "/users" %}{% set at = "settings" -%}
+{%- elif path == "/tasks/new" %}{% set at = "new" -%}
+{%- else %}{% set at = "tasks" %}{% endif -%}
+<button type="button" class="menu-button" popovertarget="menu">{{ icon("menu") }} Menu</button>
+<nav id="menu" popover aria-label="Menu">
+  <button type="button" class="menu-button" popovertarget="menu" popovertargetaction="hide">{{ icon("close") }} Close</button>
+  <a class="primary" href="/tasks/new{% if at == "projects" %}?kind=someday{% endif %}">New {{ "project" if at == "projects" else "task" }}</a>
+  <a href="/"{% if at == "tasks" %} aria-current="page"{% endif %}>To do</a>
+  <a href="/projects"{% if at == "projects" %} aria-current="page"{% endif %}>Projects</a>
+  <a href="/settings"{% if at == "settings" %} aria-current="page"{% endif %}>Settings</a>
+  {#- Pick who you are in this browser. No passwords: this is not a login. #}
+  <form class="user-picker" method="post" action="/users/current">
+    <label for="current-user">Account</label>
+    <select id="current-user" name="user_id" autocomplete="off" onchange="this.form.submit()">
+      {% for user in users %}
+      <option value="{{ user.id }}"{% if user.id == current_user.id %} selected{% endif %}>{{ user.name }}</option>
+      {% endfor %}
+    </select>
+    <noscript><button>Switch</button></noscript>
+  </form>
+</nav>

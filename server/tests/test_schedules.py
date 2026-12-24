@@ -90,44 +90,44 @@ def test_rules_need_a_recurring_task_and_no_interval(client: TestClient) -> None
 @pytest.mark.parametrize(
     ("interval", "form", "start", "rule", "words"),
     [
-        ("P1D", {}, FAR, "FREQ=DAILY", "every day"),
-        ("P3D", {}, FAR, "FREQ=DAILY;INTERVAL=3", "every 3 days"),
-        ("P1W", {}, FAR, "FREQ=WEEKLY;BYDAY=TH", "every week on Thu"),
+        ("P1D", {}, FAR, "FREQ=DAILY", "Every day"),
+        ("P3D", {}, FAR, "FREQ=DAILY;INTERVAL=3", "Every 3 days"),
+        ("P1W", {}, FAR, "FREQ=WEEKLY;BYDAY=TH", "Every week on Thu"),
         (
             "P2W",
             {"day_WE": "on", "day_MO": "on"},
             FAR,
             "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE",
-            "every 2 weeks on Mon, Wed",
+            "Every 2 weeks on Mon, Wed",
         ),
-        ("P1M", {}, "2030-01-14", "FREQ=MONTHLY;BYMONTHDAY=14", "every month on day 14"),
+        ("P1M", {}, "2030-01-14", "FREQ=MONTHLY;BYMONTHDAY=14", "Every month on the 14th"),
         (
             "P1M",
             {},
             FAR,
             "FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1",
-            "every month on day 31",
+            "Every month on the 31st",
         ),
         (
             "P1M",
             {"month_by": "weekday"},
             "2030-01-08",
             "FREQ=MONTHLY;BYDAY=2TU",
-            "every month on the second Tue",
+            "Every month on the second Tue",
         ),
         (
             "P1M",
             {"month_by": "weekday"},
             FAR,
             "FREQ=MONTHLY;BYDAY=-1TH",
-            "every month on the last Thu",
+            "Every month on the last Thu",
         ),
         (
             "P1Y",
             {},
             "2028-02-29",
             "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=-1",
-            "every year on 29 Feb",
+            "Every year on 29 Feb",
         ),
     ],
 )
@@ -138,7 +138,7 @@ def test_form_rules(interval: str, form: dict[str, str], start: str, rule: str, 
     assert fields is not None
     again = Interval(int(fields["repeat_count"]), every.unit)
     assert build_rule(again, fields, day) == rule
-    assert describe_rule(rule) == f"repeats {words}"
+    assert describe_rule(rule) == words
 
 
 def _form(**fields: str) -> dict[str, str]:
@@ -150,7 +150,7 @@ def test_add_and_complete_through_the_pages(client: TestClient) -> None:
     tomorrow = utc_now().date() + timedelta(days=1)
     day = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"][tomorrow.weekday()]
     form = _form(due_date=tomorrow.isoformat(), **{f"day_{day}": "on"})
-    assert "repeats every week on" in client.post("/tasks/new", data=form).text
+    assert "Every week on" in client.post("/tasks/new", data=form).text
     [task] = client.get(TASKS).json()
     assert f'name="day_{day}" checked' in client.get(f"/tasks/{task['id']}").text
     client.post(f"/tasks/{task['id']}/complete")

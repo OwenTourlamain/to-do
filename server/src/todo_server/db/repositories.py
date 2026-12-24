@@ -49,6 +49,8 @@ def _task(row: TaskRow) -> Task:
         last_done_at=row.state.last_done_at if row.state else None,
         target_interval=row.target_interval,
         show_days_before=row.show_days_before,
+        important=row.important,
+        fixed_date=row.fixed_date,
         next_step=row.next_step,
         waiting=_waiting(row),
     )
@@ -139,6 +141,8 @@ class TaskRepository:
             status=task.status,
             target_interval=task.target_interval,
             show_days_before=task.show_days_before,
+            important=task.important,
+            fixed_date=task.fixed_date,
             next_step=task.next_step,
             waiting_reason=task.waiting.reason if task.waiting else None,
             waiting_until=task.waiting.until if task.waiting else None,
@@ -182,6 +186,8 @@ class TaskRepository:
         row.status = task.status
         row.target_interval = task.target_interval
         row.show_days_before = task.show_days_before
+        row.important = task.important
+        row.fixed_date = task.fixed_date
         row.next_step = task.next_step
         row.waiting_reason = task.waiting.reason if task.waiting else None
         row.waiting_until = task.waiting.until if task.waiting else None

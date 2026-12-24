@@ -1,11 +1,19 @@
 """Wording for the web UI: dates as people say them."""
 
+from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from todo_server.models import Behaviour, Completion, CompletionKind, Due, Task, TriggerKind
-from todo_server.scheduling import Interval, IntervalUnit, is_overdue, split_rule_time
+from todo_server.scheduling import (
+    Interval,
+    IntervalUnit,
+    is_overdue,
+    next_due,
+    split_rule_time,
+)
 from todo_server.web.repeats import describe_rule
 
 
@@ -14,13 +22,16 @@ class TaskView:
     """A task plus the words that describe it at the moment."""
 
     task: Task
+    label: str | None  # the few words at the end of its row: how late, when due, or last done
     due: str | None
+    due_day: date | None
     overdue: bool
     today: bool  # due today, or before
     later: bool  # not due yet, nor soon enough to show early
     repeats: str | None
     last_done: str | None  # for habits: how long ago
-    target: str | None
+    target: str | None  # for habits: how often
+    skip_to: str | None  # for repeating tasks: the day of the turn after this one
     stale: bool
     waiting: str | None
     latest: "HistoryView | None" = None  # the last entry in a project's log
@@ -36,19 +47,36 @@ def view_task(
 ) -> TaskView:
     today = now.astimezone(tz).date()
     days_left = (task.due.at.astimezone(tz).date() - today).days if task.due else 0
+    due = describe_due(task.due, now, tz) if task.due else None
+    overdue = task.due is not None and is_overdue(task.due, now, tz)
+    last_done = _describe_last_done(task, now, tz)
     return TaskView(
         task=task,
-        due=_describe_when(task, days_left, now, tz),
-        overdue=task.due is not None and is_overdue(task.due, now, tz),
+        label=_describe_lateness(-days_left, task.due, tz) if overdue else due or last_done,
+        due=due,
+        due_day=task.due.at.astimezone(tz).date() if task.due else None,
+        overdue=overdue,
         today=task.due is not None and days_left <= 0,
         later=days_left > (task.show_days_before or 0),
         repeats=_describe_repeat(task),
-        last_done=_describe_last_done(task, now, tz),
+        last_done=last_done,
         target=_describe_target(task),
+        skip_to=_describe_turn_after(task, now, tz),
         stale=stale,
         waiting=_describe_waiting(task, today, tz),
         latest=view_history(latest, now, tz) if latest else None,
     )
+
+
+def _describe_lateness(days: int, due: Due, tz: ZoneInfo) -> str:
+    return f"{_count(days, 'day')} late" if days else f"Late, {due.at.astimezone(tz):%H:%M}"
+
+
+def _describe_turn_after(task: Task, now: datetime, tz: ZoneInfo) -> str | None:
+    if task.behaviour is not Behaviour.RECURRING:
+        return None
+    due = next_due(task.triggers, done_at=now, due=task.due)
+    return describe_due(due, now, tz) if due else None
 
 
 def _describe_waiting(task: Task, today: date, tz: ZoneInfo) -> str | None:
@@ -64,7 +92,7 @@ def _describe_target(task: Task) -> str | None:
     if task.target_interval is None:
         return None
     interval = describe_interval(Interval.parse(task.target_interval))
-    return f"Aim for every {interval}".replace("every 1 ", "every ")
+    return f"Every {interval}".replace("Every 1 ", "Every ")
 
 
 def _describe_last_done(task: Task, now: datetime, tz: ZoneInfo) -> str | None:
@@ -77,9 +105,9 @@ def _describe_last_done(task: Task, now: datetime, tz: ZoneInfo) -> str | None:
 
 
 def describe_elapsed(then: datetime, now: datetime, tz: ZoneInfo, *, in_hours: bool) -> str:
-    """How long ago: real hours for the first two days, then days by the calendar.
+    """How long ago. Days go by the calendar, so late last night is "Yesterday".
 
-    With `in_hours` the hours still count after that, as in "2 days 3 hours ago".
+    With `in_hours` it counts real hours instead, as in "26 hours ago" or "2 days 3 hours ago".
     """
     minutes = max(0, int((now - then).total_seconds() // 60))
     hours = minutes // 60
@@ -87,12 +115,13 @@ def describe_elapsed(then: datetime, now: datetime, tz: ZoneInfo, *, in_hours: b
         return "Just now"
     if hours < 1:
         return f"{_count(minutes, 'minute')} ago"
-    if hours < 48:
+    days = (now.astimezone(tz).date() - then.astimezone(tz).date()).days
+    if hours < 48 and (in_hours or days < 1):
         return f"{_count(hours, 'hour')} ago"
     if in_hours:
         rest = f" {_count(hours % 24, 'hour')}" if hours % 24 else ""
         return f"{_count(hours // 24, 'day')}{rest} ago"
-    return f"{(now.astimezone(tz).date() - then.astimezone(tz).date()).days} days ago"
+    return "Yesterday" if days == 1 else f"{days} days ago"
 
 
 def _count(number: int, unit: str) -> str:
@@ -105,7 +134,7 @@ def _describe_repeat(task: Task) -> str | None:
             return describe_rule(split_rule_time(trigger.config["rrule"])[0])
         if trigger.kind is TriggerKind.AFTER_COMPLETION:
             interval = Interval.parse(trigger.config["interval"])
-            return f"repeats {describe_interval(interval)} after it's done"
+            return f"{describe_interval(interval)} after last done"
     return None
 
 
@@ -127,6 +156,8 @@ def describe_notice(did: str, view: TaskView) -> str:
             return f"Added: {title}. {view.due or 'No due date'}"
         case "added":
             return f"Added: {title}"
+        case "moved":
+            return f"Moved: {title}. {view.due or 'No date'}"
         case "logged":
             return "Progress saved"
         case "undone":
@@ -155,14 +186,21 @@ def view_history(entry: Completion, now: datetime, tz: ZoneInfo) -> HistoryView:
     )
 
 
-def _describe_when(task: Task, days_left: int, now: datetime, tz: ZoneInfo) -> str | None:
-    """When it is due, with a countdown if it is only being shown early."""
-    if task.due is None:
-        return None
-    text = describe_due(task.due, now, tz)
-    if not 1 <= days_left <= (task.show_days_before or 0):
-        return text
-    return f"Due in {days_left} days, {text}" if days_left > 1 else f"Due {text.lower()}"
+@dataclass(frozen=True, kw_only=True)
+class DayView:
+    """A day that a task can be moved to, and how many tasks it already has."""
+
+    day: date
+    name: str
+    tasks: int
+
+
+def next_days(tasks: Iterable[Task], now: datetime, tz: ZoneInfo) -> list[DayView]:
+    """The week from tomorrow on."""
+    busy = Counter(task.due.at.astimezone(tz).date() for task in tasks if task.due)
+    today = now.astimezone(tz).date()
+    days = [today + timedelta(days=ahead) for ahead in range(1, 8)]
+    return [DayView(day=day, name=f"{day:%a}", tasks=busy[day]) for day in days]
 
 
 def describe_due(due: Due, now: datetime, tz: ZoneInfo) -> str:

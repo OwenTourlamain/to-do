@@ -40,6 +40,8 @@ class TaskCreate(BaseModel):
     target_interval: str | None = None
     show_days_before: int | None = None
     next_step: str | None = None
+    important: bool = False
+    fixed_date: bool = False
 
 
 class TaskEdit(BaseModel):
@@ -57,6 +59,8 @@ class TaskEdit(BaseModel):
     target_interval: str | None = None
     show_days_before: int | None = None
     next_step: str | None = None
+    important: bool = False
+    fixed_date: bool = False
 
 
 class TriggerOut(BaseModel):
@@ -89,6 +93,8 @@ class TaskOut(BaseModel):
     target_interval: str | None
     show_days_before: int | None
     next_step: str | None
+    important: bool
+    fixed_date: bool
     is_stale: bool = False
     waiting: WaitingOut | None
     created_by: UUID
@@ -114,6 +120,14 @@ class WaitIn(BaseModel):
 
     reason: str | None = None
     until: date | None = None
+
+
+class MoveIn(BaseModel):
+    """null takes the date off a one-off task."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    day: date | None
 
 
 class DoneIn(CompletionIn):
@@ -178,6 +192,7 @@ def edit_task(request: Request, user: CurrentUser, task_id: UUID, body: TaskEdit
     if "due_date" in changes and changes["due_date"] is None:
         changes.setdefault("due_time", None)
         changes.setdefault("show_days_before", None)
+        changes.setdefault("fixed_date", False)
     with _http_errors(), request.app.state.db.unit_of_work() as uow:
         current = service.details_of(service.get_task(uow, user, task_id, now=utc_now()), user)
         current = service.with_behaviour(current, changes.get("behaviour", current.behaviour))
@@ -218,6 +233,12 @@ def skip_task(
             ),
             user,
         )
+
+
+@router.post("/{task_id}/move", response_model=TaskOut)
+def move_task(request: Request, user: CurrentUser, task_id: UUID, body: MoveIn) -> TaskOut:
+    with _http_errors(), request.app.state.db.unit_of_work() as uow:
+        return _out(service.move_task(uow, user, task_id, body.day, now=utc_now()), user)
 
 
 @router.post("/{task_id}/progress", response_model=TaskOut)

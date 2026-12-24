@@ -2,7 +2,7 @@
 
 import re
 
-_OPEN_GROUPS = "overdue|today|coming-up|any-time"
+_OPEN_GROUPS = "important|today|coming-up|any-time"
 
 
 def open_tasks(html: str) -> str:
@@ -21,4 +21,4 @@ def group(html: str, name: str) -> str:
 
 
 def titles(rows: str) -> list[str]:
-    return re.findall(r'<a class="title"[^>]*>(.*?)</a>', rows)
+    return re.findall(r'class="title"[^>]*>(.*?)</(?:a|span)>', rows)

@@ -1,10 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Projects{% endblock %}
+{% block top %}<h1>Projects</h1>{% endblock %}
 {% block content %}
-  <h1>Projects</h1>
   <main>
-    <p class="hint">Things to work on when you have some free time. <a href="/tasks/new?kind=someday">Add a project</a></p>
-
     <ul class="projects" id="projects">
       {% for view in projects %}
       <li class="project">
@@ -15,7 +13,7 @@
         {% if view.task.notes %}<p class="left-off">{{ view.task.notes }}</p>{% endif %}
       </li>
       {% else %}
-      <li class="hint">No projects to work on at the moment.</li>
+      <li class="hint">No projects. <a href="/tasks/new?kind=someday">New project</a></li>
       {% endfor %}
     </ul>
 
@@ -34,5 +32,4 @@
     {% endfor %}
     {% include "_notice.html" %}
   </main>
-  {% include "_footer.html" %}
 {% endblock %}

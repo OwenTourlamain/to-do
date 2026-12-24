@@ -71,6 +71,8 @@ class Task:
     last_done_at: datetime | None = None
     target_interval: str | None = None  # how often a habit should be done, such as P2D
     show_days_before: int | None = None  # bring it to attention this long before it is due
+    important: bool = False
+    fixed_date: bool = False  # its date can't be moved, as with a bill or a bin day
     next_step: str | None = None  # what to do next on a long-term project
     waiting: Waiting | None = None  # set while the status is waiting
 

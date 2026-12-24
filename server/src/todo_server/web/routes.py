@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from todo_server.clock import utc_now
-from todo_server.identity import CurrentUser, remember_user
+from todo_server.identity import COOKIE_MAX_AGE, CurrentUser, remember_user
 from todo_server.models import (
     Behaviour,
     Completion,
@@ -24,12 +24,13 @@ from todo_server.models import (
 from todo_server.services import tasks as task_service
 from todo_server.services.users import InvalidUserName, add_user
 from todo_server.web.forms import fill_task_form, read_date, read_moment, read_task_form
-from todo_server.web.views import TaskView, describe_notice, view_history, view_task
+from todo_server.web.views import TaskView, describe_notice, next_days, view_history, view_task
 
 router = APIRouter(include_in_schema=False)
 
 DATED = (Behaviour.ONCE, Behaviour.RECURRING)
 HISTORY_SHOWN = 8  # the rest is folded away
+THEMES = ("light", "dark")  # anything else follows the device
 
 
 async def _form(request: Request) -> dict[str, str]:
@@ -44,15 +45,24 @@ Form = Annotated[dict[str, str], Depends(_form)]
 def _page(
     request: Request, template: str, user: User, *, status_code: int = 200, **context: Any
 ) -> HTMLResponse:
-    """Render a full page, including what the user picker in base.html needs."""
+    """Render a full page, including what the menu in base.html needs."""
     with request.app.state.db.unit_of_work() as uow:
         users = uow.users.list()
     return request.app.state.templates.TemplateResponse(
         request,
         template,
-        {"current_user": user, "users": users, **context},
+        {"current_user": user, "users": users, "theme": _theme(request), **context},
         status_code=status_code,
     )
+
+
+def _theme_cookie(request: Request) -> str:
+    return f"todo_theme_{request.app.state.settings.channel}"
+
+
+def _theme(request: Request) -> str | None:
+    theme = request.cookies.get(_theme_cookie(request))
+    return theme if theme in THEMES else None
 
 
 def _today(user: User) -> date:
@@ -76,7 +86,10 @@ def _notice(request: Request, user: User, now: datetime) -> dict[str, Any] | Non
     did = request.query_params.get("did", "")
     text = describe_notice(did, _view(task, user, now))
     undo = latest[0] if latest and did in ("done", "skipped") else None
-    return {"text": text, "task": task, "undo": undo, "did": did} if text else None
+    if not text:
+        return None
+    was = request.query_params.get("was") if did == "moved" else None
+    return {"text": text, "task": task, "undo": undo, "did": did, "was": was}
 
 
 def _after(url: str, did: str, task_id: UUID) -> RedirectResponse:
@@ -84,41 +97,37 @@ def _after(url: str, did: str, task_id: UUID) -> RedirectResponse:
     return RedirectResponse(f"{url}?did={did}&task={task_id}", status_code=303)
 
 
-def _tasks_page(
-    request: Request, user: User, *, status_code: int = 200, **context: Any
-) -> HTMLResponse:
-    now = utc_now()
+def _tasks_page(request: Request, user: User) -> HTMLResponse:
+    now, tz = utc_now(), task_service.user_timezone(user)
     with request.app.state.db.unit_of_work() as uow:
         tasks = task_service.list_tasks(uow, user, now=now)
         done_today = task_service.list_done_today(uow, user, now=now)
-    tz = task_service.user_timezone(user)
     views = [_view(task, user, now) for task in tasks if task.behaviour is not Behaviour.SOMEDAY]
     active = [view for view in views if view.task.status is TaskStatus.ACTIVE]
     done = [view for view in views if view.task.status is TaskStatus.DONE]
     done.sort(key=lambda view: (view.task.updated_at, view.task.id), reverse=True)
     habits = [view for view in active if view.task.behaviour is Behaviour.HABIT]
-    habits.sort(key=lambda view: (not view.stale, view.task.last_done_at or view.task.created_at))
+    habits.sort(key=lambda view: view.task.last_done_at or view.task.created_at)
     dated = [view for view in active if view.task.behaviour in DATED]
-    current = [view for view in dated if not view.later]
-    context.setdefault("add_task", {})
+    current = [view for view in dated if not view.later] + [view for view in habits if view.stale]
+    rest = [view for view in current if not view.task.important]
     return _page(
         request,
         "tasks.html",
         user,
-        status_code=status_code,
-        overdue=[view for view in current if view.overdue],
-        today=[view for view in current if view.today and not view.overdue],
-        coming_up=[view for view in current if view.task.due and not view.today],
-        any_time=[view for view in current if not view.task.due],
-        stale_habits=[view for view in habits if view.stale],
+        important=[view for view in current if view.task.important],
+        today=[view for view in rest if view.today],
+        stale_habits=[view for view in rest if view.stale],
+        coming_up=[view for view in rest if view.task.due and not view.today],
+        any_time=[view for view in rest if not view.task.due and not view.stale],
         fresh_habits=[view for view in habits if not view.stale],
-        is_new=not tasks,
         done_today=[(view_history(entry, now, tz), task) for entry, task in done_today],
         notice=_notice(request, user, now),
         later_tasks=[view for view in dated if view.later],
         waiting_tasks=[view for view in views if view.waiting],
         done_tasks=done,
-        **context,
+        days=next_days((view.task for view in active), now, tz),
+        today_date=now.astimezone(tz).date(),
     )
 
 
@@ -201,18 +210,6 @@ def projects(request: Request, user: CurrentUser) -> HTMLResponse:
 # With htmx, the page's own attributes pick out just the parts to swap in.
 
 
-@router.post("/tasks", response_model=None)
-def create_task(request: Request, form: Form, user: CurrentUser) -> HTMLResponse | RedirectResponse:
-    try:
-        with request.app.state.db.unit_of_work() as uow:
-            task = task_service.create_task(
-                uow, user, read_task_form(form, today=_today(user)), now=utc_now()
-            )
-    except task_service.InvalidTask as error:
-        return _tasks_page(request, user, status_code=422, add_task_error=str(error), add_task=form)
-    return _after("/", "added", task.id)
-
-
 @router.get("/tasks/new", response_class=HTMLResponse)
 def new_task(request: Request, user: CurrentUser, kind: Behaviour = Behaviour.ONCE) -> HTMLResponse:
     values = fill_task_form(task_service.TaskDetails(title="", behaviour=kind))
@@ -220,9 +217,7 @@ def new_task(request: Request, user: CurrentUser, kind: Behaviour = Behaviour.ON
 
 
 @router.post("/tasks/new", response_model=None)
-def create_detailed_task(
-    request: Request, form: Form, user: CurrentUser
-) -> HTMLResponse | RedirectResponse:
+def create_task(request: Request, form: Form, user: CurrentUser) -> HTMLResponse | RedirectResponse:
     try:
         with request.app.state.db.unit_of_work() as uow:
             task = task_service.create_task(
@@ -257,6 +252,27 @@ def edit_task(
             url = f"{_list_url(details.behaviour)}?did=saved&task={task_id}"
     except task_service.InvalidTask as error:
         return _task_page(request, user, task_id, status_code=422, values=form, error=str(error))
+    return RedirectResponse(url, status_code=303)
+
+
+@router.post("/tasks/{task_id}/move", response_model=None)
+def move_task(
+    request: Request, form: Form, user: CurrentUser, task_id: UUID
+) -> HTMLResponse | RedirectResponse:
+    """To one of the days on offer, or the picked date. `was` is the way back."""
+    url = "/"
+    try:
+        with suppress(task_service.TaskNotFound), request.app.state.db.unit_of_work() as uow:
+            day = read_date(form, "day") or read_date(form, "date")
+            if day is None and "undo" not in form:
+                raise task_service.InvalidTask("Choose a date.")
+            task_service.move_task(uow, user, task_id, day, now=utc_now())
+            url = f"/?did=undone&task={task_id}"
+            if "undo" not in form:
+                was = read_date(form, "was")
+                url = f"/?did=moved&task={task_id}&was={was or ''}"
+    except task_service.InvalidTask as error:
+        return _task_page(request, user, task_id, status_code=422, action_error=str(error))
     return RedirectResponse(url, status_code=303)
 
 
@@ -441,7 +457,34 @@ def create_user(request: Request, form: Form, user: CurrentUser) -> HTMLResponse
         with request.app.state.db.unit_of_work() as uow:
             add_user(uow, name, now=utc_now(), timezone=timezone)
     except InvalidUserName as error:
-        return _tasks_page(
-            request, user, status_code=422, add_user_error=str(error), add_user_name=name
+        return _page(
+            request,
+            "settings.html",
+            user,
+            status_code=422,
+            add_user_error=str(error),
+            add_user_name=name,
         )
-    return RedirectResponse("/", status_code=303)
+    return RedirectResponse("/settings", status_code=303)
+
+
+@router.get("/settings", response_class=HTMLResponse)
+def show_settings(request: Request, user: CurrentUser) -> HTMLResponse:
+    return _page(request, "settings.html", user)
+
+
+@router.post("/settings/theme")
+def pick_theme(request: Request, form: Form) -> RedirectResponse:
+    """Light, dark, or the same as the device. Remembered in this browser."""
+    response = RedirectResponse("/settings", status_code=303)
+    if form.get("theme") in THEMES:
+        response.set_cookie(
+            _theme_cookie(request),
+            form["theme"],
+            max_age=COOKIE_MAX_AGE,
+            httponly=True,
+            samesite="lax",
+        )
+    else:
+        response.delete_cookie(_theme_cookie(request))
+    return response

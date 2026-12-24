@@ -123,7 +123,7 @@ def test_pages(client: TestClient) -> None:
         "due_date": "2020-01-02",
     }
     html = client.post("/tasks/new", data=form).text
-    assert "Overdue: Thu 2 Jan 2020</span>, repeats 3 days after it&#39;s done" in html
+    assert " days late</span>" in html and "3 days after last done" in html
     [task] = client.get(TASKS).json()
 
     token = _due_token(client, task)

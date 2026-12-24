@@ -27,10 +27,12 @@ def read_task_form(
     except ValueError as error:
         raise InvalidTask("Choose a kind of task.") from error
     due_date = due_time = show_days_before = None
+    fixed_date = False
     if behaviour in (Behaviour.ONCE, Behaviour.RECURRING):
         due_date = read_date(form, "due_date")
         due_time = _parse(time, form.get("due_time"), "Enter the time as hours:minutes.")
         show_days_before = _days(form.get("show_days_before"))
+        fixed_date = bool(form.get("fixed_date"))
     repeat_after = repeat_rule = None
     if behaviour is Behaviour.RECURRING:
         if form.get("repeat_mode", "after") == "after":
@@ -50,6 +52,8 @@ def read_task_form(
         repeat_rule=repeat_rule,
         next_step=form.get("next_step") if behaviour is Behaviour.SOMEDAY else None,
         target_interval=_interval(form, "target") if behaviour is Behaviour.HABIT else None,
+        important=bool(form.get("important")) and behaviour is not Behaviour.SOMEDAY,
+        fixed_date=fixed_date,
     )
 
 
@@ -107,6 +111,8 @@ def fill_task_form(details: TaskDetails) -> dict[str, str]:
         "due_time": details.due_time.isoformat("minutes") if details.due_time else "",
         "next_step": details.next_step or "",
         "show_days_before": str(details.show_days_before or ""),
+        "important": "on" if details.important else "",
+        "fixed_date": "on" if details.fixed_date else "",
         "target_count": str(target.count),
         "target_unit": target.unit,
     }
