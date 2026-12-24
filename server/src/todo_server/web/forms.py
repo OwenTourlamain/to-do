@@ -1,7 +1,8 @@
 """Turn the task form's text fields into task details, and back."""
 
 from collections.abc import Mapping
-from datetime import date, time
+from datetime import date, datetime, time
+from zoneinfo import ZoneInfo
 
 from todo_server.models import Behaviour
 from todo_server.scheduling import Interval, IntervalUnit
@@ -67,6 +68,11 @@ def read_date(form: Mapping[str, str], name: str) -> date | None:
     return _parse(date, form.get(name), "Enter the date as year-month-day.")
 
 
+def read_moment(form: Mapping[str, str], name: str, tz: ZoneInfo) -> datetime | None:
+    moment = _parse(datetime, form.get(name), "Enter the day and time it was done.")
+    return moment.replace(tzinfo=tz) if moment else None
+
+
 def fill_task_form(details: TaskDetails) -> dict[str, str]:
     repeat = Interval.parse(details.repeat_after or "P1W")
     fields = {
@@ -98,7 +104,7 @@ def _interval(form: Mapping[str, str], prefix: str) -> str:
         raise InvalidTask("Choose how often: a whole number from 1 to 999.") from error
 
 
-def _parse[T: (date, time)](kind: type[T], text: str | None, problem: str) -> T | None:
+def _parse[T: (date, datetime, time)](kind: type[T], text: str | None, problem: str) -> T | None:
     if not text:
         return None
     try:

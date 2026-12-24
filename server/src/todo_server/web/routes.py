@@ -23,7 +23,7 @@ from todo_server.models import (
 )
 from todo_server.services import tasks as task_service
 from todo_server.services.users import InvalidUserName, add_user
-from todo_server.web.forms import fill_task_form, read_date, read_task_form
+from todo_server.web.forms import fill_task_form, read_date, read_moment, read_task_form
 from todo_server.web.views import TaskView, view_history, view_task
 
 router = APIRouter(include_in_schema=False)
@@ -126,6 +126,7 @@ def _task_page(
         status_code=status_code,
         task=task,
         hold=_hold_values(task, tz),
+        local_now=f"{now.astimezone(tz):%Y-%m-%dT%H:%M}",
         view=_view(task, user, now),
         history=[view_history(entry, now, tz) for entry in history],
         **context,
@@ -252,18 +253,25 @@ def act_on_task(
     action: Literal["complete", "skip", "reopen", "delete"],
 ) -> HTMLResponse | RedirectResponse:
     now, note = utc_now(), form.get("note")
+    tz = task_service.user_timezone(user)
     try:
         # A task that has gone (say, deleted in another tab) needs no error: the fresh list
         # shows it.
         with suppress(task_service.TaskNotFound), request.app.state.db.unit_of_work() as uow:
             if action in ("complete", "skip") and _already_moved_on(
-                task_service.get_task(uow, user, task_id, now=now), form, now
+                task_service.get_task(uow, user, task_id, now=now), form, now, tz
             ):
                 return RedirectResponse("/", status_code=303)
             match action:
                 case "complete":
                     task_service.complete_task(
-                        uow, user, task_id, now=now, source=CompletionSource.WEB, note=note
+                        uow,
+                        user,
+                        task_id,
+                        now=now,
+                        source=CompletionSource.WEB,
+                        note=note,
+                        done_at=read_moment(form, "done_at", tz),
                     )
                 case "skip":
                     task_service.skip_task(
@@ -275,19 +283,29 @@ def act_on_task(
                     task_service.delete_task(uow, user, task_id, now=now)
     except task_service.InvalidTask as error:
         return _task_page(
-            request, user, task_id, status_code=422, action_error=str(error), note=note
+            request,
+            user,
+            task_id,
+            status_code=422,
+            action_error=str(error),
+            note=note,
+            done_at=form.get("done_at"),
         )
     return RedirectResponse("/", status_code=303)
 
 
-def _already_moved_on(task: Task, form: Form, now: datetime) -> bool:
+def _already_moved_on(task: Task, form: Form, now: datetime, tz: ZoneInfo) -> bool:
     """Was this button for an earlier turn of a recurring task, or a double click on a habit?
 
     Pages send the due time they were showing, so that a double click, or a page
     left open since yesterday, can't tick off the next turn as well.
     """
     if task.behaviour is Behaviour.HABIT:
-        return task.last_done_at is not None and now - task.last_done_at < timedelta(seconds=3)
+        if task.last_done_at is None:
+            return False
+        if earlier := read_moment(form, "done_at", tz):
+            return earlier == task.last_done_at
+        return now - task.last_done_at < timedelta(seconds=3)
     return (
         task.behaviour is Behaviour.RECURRING
         and "due" in form

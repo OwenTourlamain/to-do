@@ -14,7 +14,7 @@
   <div class="body">
     <a class="title" href="/tasks/{{ task.id }}" hx-boost="false">{{ task.title }}</a>
     {% if view.due and not done %}<span class="due{% if view.overdue %} due--overdue{% endif %}">{% if view.overdue %}Overdue: {% endif %}{{ [view.due, view.repeats] | select | join(", ") }}</span>{% endif %}
-    {% if view.target %}<span class="elapsed{% if view.stale %} due--stale{% endif %}">{{ view.last_done }}</span><span class="due">{{ view.target }}</span>{% endif %}
+    {% if view.target %}<span class="elapsed{% if view.stale %} due--stale{% endif %}">{{ view.last_done }}</span><span class="due">{{ view.target }}{% if not view.waiting and not done %} &middot; <a href="/tasks/{{ task.id }}" hx-boost="false">Done earlier?</a>{% endif %}</span>{% endif %}
     {% if view.waiting %}<span class="due">{{ view.waiting }}</span>{% endif %}
     {% if view.latest %}<span class="notes">{{ view.latest.when }}: {{ view.latest.entry.note or view.latest.what }}</span>
     {% elif task.notes %}<span class="notes">{{ task.notes }}</span>{% endif %}

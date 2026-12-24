@@ -360,13 +360,17 @@ def complete_task(
     now: datetime,
     source: CompletionSource,
     note: str | None = None,
+    done_at: datetime | None = None,
 ) -> Task:
-    """Log that a task was done. A recurring task moves on to its next due time, a habit
-    stays open, and others close.
+    """Log that a task was done, now or at the earlier time `done_at`.
+
+    A recurring task moves on to its next due time, a habit stays open, and others close.
 
     Does nothing if the task is already closed.
     """
-    return _finish(uow, user, task_id, CompletionKind.DONE, now=now, source=source, note=note)
+    return _finish(
+        uow, user, task_id, CompletionKind.DONE, now=now, source=source, note=note, done_at=done_at
+    )
 
 
 def skip_task(
@@ -393,23 +397,28 @@ def _finish(
     now: datetime,
     source: CompletionSource,
     note: str | None,
+    done_at: datetime | None = None,
 ) -> Task:
     task = get_task(uow, user, task_id, now=now)
     if task.status is TaskStatus.DONE:
         return task
+    if done_at is None:
+        done_at = now
+    else:
+        _check_done_at(uow, task, done_at, now)
     entry = Completion(
         id=uuid7(),
         task_id=task.id,
         user_id=user.id,
         kind=kind,
         source=source,
-        at=now,
+        at=done_at,
         note=_checked_text(note),
         due=task.due,
     )
     task = replace(task, status=TaskStatus.ACTIVE, waiting=None)
     if task.behaviour is Behaviour.RECURRING:
-        due = next_due(task.triggers, done_at=now, due=task.due)
+        due = next_due(task.triggers, done_at=done_at, due=task.due)
         task = _with_due(task, due, now)
         if due is None:  # the schedule has come to its end
             task = replace(task, status=TaskStatus.DONE)
@@ -418,10 +427,21 @@ def _finish(
     else:
         task = replace(task, status=TaskStatus.DONE, updated_at=now)
     if kind is CompletionKind.DONE:
-        task = replace(task, last_done_at=now)
+        task = replace(task, last_done_at=done_at)
     uow.tasks.update(task)
     uow.completions.add(entry)
     return task
+
+
+def _check_done_at(uow: UnitOfWork, task: Task, done_at: datetime, now: datetime) -> None:
+    """Entries are only ever added at the end of the history, so that undo stays simple."""
+    if done_at > now:
+        raise InvalidTask("That time hasn't come yet.")
+    if done_at.year < 2000:
+        raise InvalidTask("Choose a year from 2000 on.")
+    latest = uow.completions.list_for_task(task.id, limit=1)
+    if latest and done_at <= latest[0].at:
+        raise InvalidTask("The history already has something at or after that time.")
 
 
 def _with_due(task: Task, due: Due | None, now: datetime) -> Task:

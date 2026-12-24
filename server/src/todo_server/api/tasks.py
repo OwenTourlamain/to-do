@@ -8,7 +8,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict
+from pydantic import AwareDatetime, BaseModel, ConfigDict
 
 from todo_server.clock import utc_now
 from todo_server.identity import CurrentUser
@@ -109,6 +109,12 @@ class WaitIn(BaseModel):
     until: date | None = None
 
 
+class DoneIn(CompletionIn):
+    """`done_at` is for something done earlier; leave it out for now."""
+
+    done_at: AwareDatetime | None = None
+
+
 class CompletionOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -174,13 +180,19 @@ def edit_task(request: Request, user: CurrentUser, task_id: UUID, body: TaskEdit
 
 @router.post("/{task_id}/complete", response_model=TaskOut)
 def complete_task(
-    request: Request, user: CurrentUser, task_id: UUID, body: CompletionIn | None = None
+    request: Request, user: CurrentUser, task_id: UUID, body: DoneIn | None = None
 ) -> TaskOut:
-    note = body.note if body else None
+    body = body or DoneIn()
     with _http_errors(), request.app.state.db.unit_of_work() as uow:
         return _out(
             service.complete_task(
-                uow, user, task_id, now=utc_now(), source=CompletionSource.API, note=note
+                uow,
+                user,
+                task_id,
+                now=utc_now(),
+                source=CompletionSource.API,
+                note=body.note,
+                done_at=body.done_at,
             ),
             user,
         )

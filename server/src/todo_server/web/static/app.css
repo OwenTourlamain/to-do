@@ -115,6 +115,8 @@ p.elapsed.due--stale { color: #b45309; }
 .actions button { font: inherit; padding: 0.5rem; }
 .actions input:not([type="hidden"]) { flex: 1 1 10rem; min-width: 0; }
 .actions p { margin: 0; }
+.when { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; color: #666; font-size: 0.9rem; }
+.actions .when input { flex: 0 1 auto; }
 .actions textarea { box-sizing: border-box; width: 100%; }
 .hold { margin: 1rem 0; }
 .hold summary { cursor: pointer; }

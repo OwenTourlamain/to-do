@@ -35,6 +35,8 @@
     <form class="actions" method="post" action="/tasks/{{ task.id }}/complete">
       <input type="hidden" name="due" value="{{ task.next_due or '' }}">
       <input name="note" value="{{ note or '' }}" aria-label="Note (optional)" placeholder="Note (optional)" maxlength="20000" autocomplete="off">
+      <label class="when">When, if not just now
+        <input type="datetime-local" name="done_at" value="{{ done_at or '' }}" max="{{ local_now }}"></label>
       <button>Done</button>
       {% if task.behaviour == "recurring" %}<button formaction="/tasks/{{ task.id }}/skip">Skip this time</button>{% endif %}
     </form>
