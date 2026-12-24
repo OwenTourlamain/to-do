@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from todo_server.models import Completion, CompletionKind, Due, Task, TriggerKind
-from todo_server.scheduling import Interval, is_overdue, split_rule_time
+from todo_server.scheduling import Interval, IntervalUnit, is_overdue, split_rule_time
 from todo_server.web.repeats import describe_rule
 
 
@@ -18,7 +18,8 @@ class TaskView:
     overdue: bool
     later: bool  # not due until after today
     repeats: str | None
-    habit: str | None
+    last_done: str | None  # for habits: how long ago
+    target: str | None
     stale: bool
     waiting: str | None
     latest: "HistoryView | None" = None  # the last entry in a project's log
@@ -39,7 +40,8 @@ def view_task(
         overdue=task.due is not None and is_overdue(task.due, now, tz),
         later=task.due is not None and task.due.at.astimezone(tz).date() > today,
         repeats=_describe_repeat(task),
-        habit=_describe_habit(task, today, tz),
+        last_done=_describe_last_done(task, now, tz),
+        target=_describe_target(task),
         stale=stale,
         waiting=_describe_waiting(task, today, tz),
         latest=view_history(latest, now, tz) if latest else None,
@@ -55,16 +57,43 @@ def _describe_waiting(task: Task, today: date, tz: ZoneInfo) -> str | None:
     return f"{text}, until {describe_day(task.waiting.until.astimezone(tz).date(), today)}"
 
 
-def _describe_habit(task: Task, today: date, tz: ZoneInfo) -> str | None:
+def _describe_target(task: Task) -> str | None:
     if task.target_interval is None:
         return None
-    aim = f"aim for every {describe_interval(Interval.parse(task.target_interval))}"
-    aim = aim.replace("every 1 ", "every ")
+    interval = describe_interval(Interval.parse(task.target_interval))
+    return f"Aim for every {interval}".replace("every 1 ", "every ")
+
+
+def _describe_last_done(task: Task, now: datetime, tz: ZoneInfo) -> str | None:
+    if task.target_interval is None:
+        return None
     if task.last_done_at is None:
-        return f"Not done yet, {aim}"
-    days = (today - task.last_done_at.astimezone(tz).date()).days
-    ago = {0: "today", 1: "yesterday"}.get(days, f"{days} days ago")
-    return f"Last done {ago}, {aim}"
+        return "Not done yet"
+    in_hours = Interval.parse(task.target_interval).unit is IntervalUnit.HOURS
+    return describe_elapsed(task.last_done_at, now, tz, in_hours=in_hours)
+
+
+def describe_elapsed(then: datetime, now: datetime, tz: ZoneInfo, *, in_hours: bool) -> str:
+    """How long ago: real hours for the first two days, then days by the calendar.
+
+    With `in_hours` the hours still count after that, as in "2 days 3 hours ago".
+    """
+    minutes = max(0, int((now - then).total_seconds() // 60))
+    hours = minutes // 60
+    if minutes < 1:
+        return "Just now"
+    if hours < 1:
+        return f"{_count(minutes, 'minute')} ago"
+    if hours < 48:
+        return f"{_count(hours, 'hour')} ago"
+    if in_hours:
+        rest = f" {_count(hours % 24, 'hour')}" if hours % 24 else ""
+        return f"{_count(hours // 24, 'day')}{rest} ago"
+    return f"{(now.astimezone(tz).date() - then.astimezone(tz).date()).days} days ago"
+
+
+def _count(number: int, unit: str) -> str:
+    return f"{number} {unit}" if number == 1 else f"{number} {unit}s"
 
 
 def _describe_repeat(task: Task) -> str | None:

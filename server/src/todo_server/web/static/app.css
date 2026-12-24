@@ -43,6 +43,7 @@ footer {
 .task .notes { display: block; color: #666; font-size: 0.85rem; }
 .task .notes { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .task .due--overdue { color: #b91c1c; }
+.task .elapsed { display: block; font-size: 1.15rem; font-weight: 600; }
 .task .due--stale { color: #b45309; }
 
 .task .tick {
@@ -106,7 +107,8 @@ footer {
 h2 { margin: 2rem 0 0.5rem; font-size: 1.15rem; }
 .summary { margin: 0; color: #666; }
 .summary.due--overdue { color: #b91c1c; }
-.summary.due--stale { color: #b45309; }
+p.elapsed { margin: 0; font-size: 1.5rem; font-weight: 600; }
+p.elapsed.due--stale { color: #b45309; }
 .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 1rem 0; }
 .actions input,
 .actions textarea,

@@ -14,7 +14,7 @@
   <div class="body">
     <a class="title" href="/tasks/{{ task.id }}" hx-boost="false">{{ task.title }}</a>
     {% if view.due and not done %}<span class="due{% if view.overdue %} due--overdue{% endif %}">{% if view.overdue %}Overdue: {% endif %}{{ [view.due, view.repeats] | select | join(", ") }}</span>{% endif %}
-    {% if view.habit %}<span class="due{% if view.stale %} due--stale{% endif %}">{{ view.habit }}</span>{% endif %}
+    {% if view.target %}<span class="elapsed{% if view.stale %} due--stale{% endif %}">{{ view.last_done }}</span><span class="due">{{ view.target }}</span>{% endif %}
     {% if view.waiting %}<span class="due">{{ view.waiting }}</span>{% endif %}
     {% if view.latest %}<span class="notes">{{ view.latest.when }}: {{ view.latest.entry.note or view.latest.what }}</span>
     {% elif task.notes %}<span class="notes">{{ task.notes }}</span>{% endif %}
@@ -43,9 +43,10 @@
       {% for task in open_tasks %}{{ row(task, false) }}{% else %}<li class="empty">Nothing to do.</li>{% endfor %}
     </ul>
 
-    <section id="habits">
+    {#- Keeps "19 hours ago" true on a page that stays open. #}
+    <section id="habits" hx-get="/" hx-trigger="every 60s" hx-target="this" hx-select="#habits" hx-select-oob="unset">
       {% if habits %}
-      <h2>Habits</h2>
+      <h2>{{ habit_name_plural }}</h2>
       <ul class="tasks" id="habit-tasks">
         {% for view in habits %}{{ row(view, false) }}{% endfor %}
       </ul>

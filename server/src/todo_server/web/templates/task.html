@@ -10,8 +10,9 @@
       <button>Reopen</button>
     </form>
     {% else %}
-    {% if view.habit %}
-    <p class="summary{% if view.stale %} due--stale{% endif %}">{{ view.habit }}</p>
+    {% if view.target %}
+    <p class="elapsed{% if view.stale %} due--stale{% endif %}">{{ view.last_done }}</p>
+    <p class="summary">{{ view.target }}</p>
     {% elif view.due or view.repeats %}
     <p class="summary{% if view.overdue %} due--overdue{% endif %}">{% if view.overdue %}Overdue: {% endif %}{{ [view.due, view.repeats] | select | join(", ") }}</p>
     {% endif %}

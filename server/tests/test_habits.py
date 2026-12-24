@@ -1,8 +1,9 @@
 """Habits: never due, but stale once their target interval has passed."""
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,6 +11,7 @@ from fastapi.testclient import TestClient
 from todo_server.clock import utc_now
 from todo_server.models import CompletionSource
 from todo_server.services import tasks as service
+from todo_server.web.views import describe_elapsed
 
 TASKS = "/api/v1/tasks"
 
@@ -86,14 +88,15 @@ def test_pages(client: TestClient) -> None:
         "target_unit": "days",
         "due_date": "2026-07-01",  # hidden for a habit, so ignored
     }
-    assert "Not done yet, aim for every day" in client.post("/tasks/new", data=form).text
+    assert ">Not done yet</span>" in client.post("/tasks/new", data=form).text
+    assert "<h2>Routines</h2>" in client.get("/").text
     [task] = client.get(TASKS).json()
     _do(client, task, days_ago=2)
     html = client.get("/").text
-    assert "due--stale" in html and "Last done 2 days ago" in html
+    assert "due--stale" in html and ">2 days ago</span>" in html and "Aim for every day" in html
     for _ in range(2):  # the second is a double click
         html = client.post(f"/tasks/{task['id']}/complete").text
-    assert "Last done today" in html and "due--stale" not in html
+    assert ">Just now</span>" in html and "due--stale" not in html
     assert len(client.get(f"{TASKS}/{task['id']}/completions").json()) == 2
 
 
@@ -102,3 +105,25 @@ def test_stale_habits_come_first(client: TestClient) -> None:
         _do(client, _create(client, title=title), days_ago=days_ago)
     html = client.get("/").text
     assert html.index(">staler<") < html.index(">stale<") < html.index(">fresh<")
+
+
+@pytest.mark.parametrize(
+    ("elapsed", "in_hours", "words"),
+    [
+        (timedelta(seconds=59), True, "Just now"),
+        (timedelta(minutes=1), True, "1 minute ago"),
+        (timedelta(minutes=59), False, "59 minutes ago"),
+        (timedelta(hours=1), True, "1 hour ago"),
+        (timedelta(hours=19, minutes=50), True, "19 hours ago"),
+        (timedelta(hours=26), False, "26 hours ago"),
+        (timedelta(hours=48), True, "2 days ago"),
+        (timedelta(hours=51), True, "2 days 3 hours ago"),
+        (timedelta(hours=51), False, "2 days ago"),
+        (timedelta(hours=65), False, "3 days ago"),  # done late at night, so three dates back
+        (timedelta(seconds=-5), True, "Just now"),
+    ],
+)
+def test_describe_elapsed(elapsed: timedelta, in_hours: bool, words: str) -> None:
+    now = datetime(2026, 12, 24, 15, 0, tzinfo=UTC)
+    tz = ZoneInfo("Europe/London")
+    assert describe_elapsed(now - elapsed, now, tz, in_hours=in_hours) == words

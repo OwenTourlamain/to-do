@@ -5,7 +5,7 @@
 
 <fieldset class="kinds">
   <legend>Kind</legend>
-  {% for value, name in [("once", "One-off"), ("recurring", "Repeating"), ("habit", "Habit"), ("someday", "Project")] %}
+  {% for value, name in [("once", "One-off"), ("recurring", "Repeating"), ("habit", habit_name), ("someday", "Project")] %}
   <label><input type="radio" name="behaviour" value="{{ value }}"{% if values.behaviour == value %} checked{% endif %}> {{ name }}</label>
   {% endfor %}
 </fieldset>
@@ -44,7 +44,7 @@
 <div class="repeat-fields for-habit">
   <label for="target-count">Aim to do it every</label>
   <div>{{ interval("target") }}</div>
-  <p class="hint">A habit is never overdue. It just shows when it&rsquo;s time to do it again.</p>
+  <p class="hint">For things where what matters is how long it&rsquo;s been since you last did them. It shows that time and changes colour once your aim has passed, but it&rsquo;s never overdue. If it should come up as due on a date, choose Repeating instead.</p>
 </div>
 
 <p class="hint for-someday">A long-term project is never due. Log your progress on it as you go.</p>
