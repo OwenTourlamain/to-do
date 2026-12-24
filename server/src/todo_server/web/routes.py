@@ -1,6 +1,7 @@
 """Web UI routes."""
 
-from typing import Annotated, Any
+from contextlib import suppress
+from typing import Annotated, Any, Literal
 from urllib.parse import parse_qsl
 from uuid import UUID
 
@@ -9,7 +10,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from todo_server.clock import utc_now
 from todo_server.identity import CurrentUser, remember_user
-from todo_server.models import User
+from todo_server.models import CompletionSource, TaskStatus, User
+from todo_server.services import tasks as task_service
 from todo_server.services.users import InvalidUserName, add_user
 
 router = APIRouter(include_in_schema=False)
@@ -38,17 +40,63 @@ def _page(
     )
 
 
+def _tasks_page(
+    request: Request, user: User, *, status_code: int = 200, **context: Any
+) -> HTMLResponse:
+    with request.app.state.db.unit_of_work() as uow:
+        open_tasks = task_service.list_tasks(uow, user, TaskStatus.ACTIVE)
+        done_tasks = task_service.list_tasks(uow, user, TaskStatus.DONE)
+    return _page(
+        request,
+        "tasks.html",
+        user,
+        status_code=status_code,
+        open_tasks=open_tasks,
+        done_tasks=done_tasks,
+        **context,
+    )
+
+
 @router.get("/", response_class=HTMLResponse)
 def index(request: Request, user: CurrentUser) -> HTMLResponse:
-    return _page(request, "index.html", user)
+    return _tasks_page(request, user)
 
 
-@router.get("/hello", response_class=HTMLResponse)
-def hello(request: Request, user: CurrentUser) -> HTMLResponse:
-    now = utc_now().astimezone(request.app.state.settings.timezone)
-    return request.app.state.templates.TemplateResponse(
-        request, "_hello.html", {"now": now, "current_user": user}
-    )
+# Every task action redirects to the full page, so it works as a plain form post.
+# With htmx, the page's own attributes pick out just the parts to swap in.
+
+
+@router.post("/tasks", response_model=None)
+def create_task(request: Request, form: Form, user: CurrentUser) -> HTMLResponse | RedirectResponse:
+    title = form.get("title", "")
+    try:
+        with request.app.state.db.unit_of_work() as uow:
+            task_service.create_task(uow, user, title, now=utc_now())
+    except task_service.InvalidTask as error:
+        return _tasks_page(
+            request, user, status_code=422, add_task_error=str(error), add_task_title=title
+        )
+    return RedirectResponse("/", status_code=303)
+
+
+@router.post("/tasks/{task_id}/{action}")
+def act_on_task(
+    request: Request,
+    user: CurrentUser,
+    task_id: UUID,
+    action: Literal["complete", "reopen", "delete"],
+) -> RedirectResponse:
+    now = utc_now()
+    # A task that has gone (say, deleted in another tab) needs no error: the fresh list shows it.
+    with suppress(task_service.TaskNotFound), request.app.state.db.unit_of_work() as uow:
+        match action:
+            case "complete":
+                task_service.complete_task(uow, user, task_id, now=now, source=CompletionSource.WEB)
+            case "reopen":
+                task_service.reopen_task(uow, user, task_id, now=now)
+            case "delete":
+                task_service.delete_task(uow, user, task_id, now=now)
+    return RedirectResponse("/", status_code=303)
 
 
 @router.post("/users/current")
@@ -74,12 +122,7 @@ def create_user(request: Request, form: Form, user: CurrentUser) -> HTMLResponse
         with request.app.state.db.unit_of_work() as uow:
             add_user(uow, name, now=utc_now(), timezone=timezone)
     except InvalidUserName as error:
-        return _page(
-            request,
-            "index.html",
-            user,
-            status_code=422,
-            add_user_error=str(error),
-            add_user_name=name,
+        return _tasks_page(
+            request, user, status_code=422, add_user_error=str(error), add_user_name=name
         )
     return RedirectResponse("/", status_code=303)

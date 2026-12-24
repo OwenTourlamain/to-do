@@ -7,15 +7,8 @@ from fastapi.testclient import TestClient
 def test_index_renders(client: TestClient) -> None:
     response = client.get("/")
     assert response.status_code == 200
-    assert "Hello world again!" in response.text
+    assert "<h1>Tasks</h1>" in response.text
     assert "1.2.3 (edge)" in response.text
-
-
-def test_hello_fragment(client: TestClient) -> None:
-    response = client.get("/hello")
-    assert response.status_code == 200
-    assert "Hello Owner, from the server" in response.text
-    assert "<html" not in response.text
 
 
 def test_static_files_served(client: TestClient) -> None:

@@ -1,5 +1,5 @@
 {#- Pick who you are in this browser, or add someone. No passwords: this is not a login. -#}
-<header class="user-picker">
+<header class="user-picker" id="user-picker">
   <form method="post" action="/users/current">
     <label for="current-user">User</label>
     <select id="current-user" name="user_id" autocomplete="off" onchange="this.form.submit()">

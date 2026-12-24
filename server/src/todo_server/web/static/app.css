@@ -11,6 +11,56 @@ footer {
   font-size: 0.85rem;
 }
 
+/* Tasks */
+
+.add-task { display: flex; gap: 0.5rem; }
+.add-task input { flex: 1; min-width: 0; padding: 0.5rem; }
+.add-task button { padding: 0.5rem 1rem; }
+.add-task input,
+.add-task button,
+.task button { font: inherit; }
+
+.tasks { list-style: none; margin: 1rem 0; padding: 0; }
+.tasks .empty { color: #666; }
+
+.task {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid #ddd;
+}
+
+.task form { display: contents; }
+.task .title { flex: 1; min-width: 0; padding: 0.25rem 0; overflow-wrap: anywhere; }
+.task--done .title { color: #666; text-decoration: line-through; }
+
+.task .tick {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 2px solid #666;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.task--done .tick { border-color: #15803d; background: #15803d; color: #fff; }
+
+.task .delete {
+  padding: 0.25rem 0.5rem;
+  border: 0;
+  background: none;
+  color: #666;
+  cursor: pointer;
+}
+
+.task .delete:hover { color: #b91c1c; }
+
+.done summary { cursor: pointer; }
+
 /* User picker */
 
 .user-picker {

@@ -39,7 +39,6 @@ def test_picked_user_is_remembered(client: TestClient) -> None:
     response = client.post("/users/current", data={"user_id": sam})
     assert _selected(response.text) == ["Sam"]
     assert _selected(client.get("/").text) == ["Sam"]
-    assert "Hello Sam," in client.get("/hello").text
 
 
 @pytest.mark.parametrize("user_id", ["", "nonsense", "00000000-0000-0000-0000-000000000000"])

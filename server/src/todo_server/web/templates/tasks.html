@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+
+{% macro row(task, done) %}
+<li class="task{% if done %} task--done{% endif %}">
+  <form method="post" action="/tasks/{{ task.id }}/{{ 'reopen' if done else 'complete' }}">
+    <button class="tick" aria-label="{{ 'Reopen' if done else 'Complete' }} {{ task.title }}" title="{{ 'Reopen' if done else 'Complete' }}">{% if done %}&#10003;{% endif %}</button>
+  </form>
+  <span class="title">{{ task.title }}</span>
+  <form method="post" action="/tasks/{{ task.id }}/delete" hx-confirm="Delete “{{ task.title }}”?">
+    <button class="delete" aria-label="Delete {{ task.title }}">Delete</button>
+  </form>
+</li>
+{% endmacro %}
+
+{% block content %}
+  <h1>Tasks</h1>
+  {#- hx-boost sends these forms in the background; only the parts named here are replaced. -#}
+  <main hx-boost="true" hx-push-url="false" hx-target="#open-tasks" hx-swap="outerHTML"
+        hx-select="#open-tasks" hx-select-oob="#done-tasks,#done-count,#user-picker">
+    <form class="add-task" method="post" action="/tasks" hx-on::after-request="if (event.detail.successful) this.reset()">
+      <input name="title" value="{{ add_task_title or '' }}" aria-label="New task" placeholder="New task"
+             maxlength="500" pattern=".*\S.*" title="Enter a title" autocomplete="off" required>
+      <button>Add</button>
+    </form>
+    {% if add_task_error %}<p class="error" role="alert">{{ add_task_error }}</p>{% endif %}
+
+    <ul class="tasks" id="open-tasks">
+      {% for task in open_tasks %}{{ row(task, false) }}{% else %}<li class="empty">Nothing to do.</li>{% endfor %}
+    </ul>
+
+    <details class="done">
+      <summary>Done (<span id="done-count">{{ done_tasks | length }}</span>)</summary>
+      <ul class="tasks" id="done-tasks">
+        {% for task in done_tasks %}{{ row(task, true) }}{% else %}<li class="empty">Nothing done yet.</li>{% endfor %}
+      </ul>
+    </details>
+  </main>
+  <footer>Version {{ settings.version }} ({{ settings.channel }})</footer>
+{% endblock %}
