@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ task.title }}{% endblock %}
 {% block content %}
-  <p><a href="/">&larr; All tasks</a></p>
+  <p><a href="{{ list_url }}">&larr; All {{ "projects" if task.behaviour == "someday" else "tasks" }}</a></p>
   <h1>{{ task.title }}</h1>
   <main>
     {% if task.status == "done" %}
@@ -25,9 +25,12 @@
     {% if action_error %}<p class="error" role="alert">{{ action_error }}</p>{% endif %}
 
     {% if task.behaviour == "someday" %}
+    {% if task.next_step %}<p class="next-step"><strong>Next:</strong> {{ task.next_step }}</p>{% endif %}
     <form class="actions" method="post" action="/tasks/{{ task.id }}/progress">
       <textarea name="note" rows="3" aria-label="What did you do?" placeholder="What did you do?" maxlength="20000">
 {{ note or "" }}</textarea>
+      <label class="when">What&rsquo;s next?
+        <input name="next_step" value="{{ task.next_step or '' if next_step is not defined or next_step is none else next_step }}" maxlength="500" autocomplete="off"></label>
       <button>Log progress</button>
       <button formaction="/tasks/{{ task.id }}/complete">Finish project</button>
     </form>

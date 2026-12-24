@@ -39,6 +39,7 @@ class TaskCreate(BaseModel):
     repeat_rule: str | None = None
     target_interval: str | None = None
     show_days_before: int | None = None
+    next_step: str | None = None
 
 
 class TaskEdit(BaseModel):
@@ -55,6 +56,7 @@ class TaskEdit(BaseModel):
     repeat_rule: str | None = None
     target_interval: str | None = None
     show_days_before: int | None = None
+    next_step: str | None = None
 
 
 class TriggerOut(BaseModel):
@@ -86,6 +88,7 @@ class TaskOut(BaseModel):
     last_done_at: datetime | None
     target_interval: str | None
     show_days_before: int | None
+    next_step: str | None
     is_stale: bool = False
     waiting: WaitingOut | None
     created_by: UUID
@@ -103,6 +106,7 @@ class ProgressIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     note: str
+    next_step: str | None = None  # "" clears it; leave it out to keep it
 
 
 class WaitIn(BaseModel):
@@ -220,7 +224,13 @@ def skip_task(
 def log_progress(request: Request, user: CurrentUser, task_id: UUID, body: ProgressIn) -> TaskOut:
     with _http_errors(), request.app.state.db.unit_of_work() as uow:
         task = service.log_progress(
-            uow, user, task_id, body.note, now=utc_now(), source=CompletionSource.API
+            uow,
+            user,
+            task_id,
+            body.note,
+            now=utc_now(),
+            source=CompletionSource.API,
+            next_step=body.next_step,
         )
         return _out(task, user)
 

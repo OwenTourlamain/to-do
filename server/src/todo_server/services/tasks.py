@@ -61,6 +61,7 @@ class TaskDetails:
     repeat_rule: str | None = None  # or a fixed schedule: an RRULE such as FREQ=WEEKLY;BYDAY=MO
     target_interval: str | None = None  # how often to do a habit, such as P2D
     show_days_before: int | None = None  # for a task with a due date
+    next_step: str | None = None  # for a long-term project
 
 
 def details_of(task: Task, user: User) -> TaskDetails:
@@ -80,6 +81,7 @@ def details_of(task: Task, user: User) -> TaskDetails:
         repeat_rule=rule,
         target_interval=task.target_interval,
         show_days_before=task.show_days_before,
+        next_step=task.next_step,
     )
 
 
@@ -88,7 +90,12 @@ def with_behaviour(details: TaskDetails, behaviour: Behaviour) -> TaskDetails:
     if details.behaviour is behaviour:
         return details
     details = replace(
-        details, behaviour=behaviour, repeat_after=None, repeat_rule=None, target_interval=None
+        details,
+        behaviour=behaviour,
+        repeat_after=None,
+        repeat_rule=None,
+        target_interval=None,
+        next_step=None,
     )
     if behaviour in (Behaviour.ONCE, Behaviour.RECURRING):
         return details
@@ -116,6 +123,7 @@ def create_task(uow: UnitOfWork, user: User, details: TaskDetails, *, now: datet
         status=TaskStatus.ACTIVE,
         target_interval=details.target_interval,
         show_days_before=details.show_days_before,
+        next_step=details.next_step,
         created_by=user.id,
         created_at=now,
         updated_at=now,
@@ -141,6 +149,7 @@ def edit_task(
         behaviour=details.behaviour,
         target_interval=details.target_interval,
         show_days_before=details.show_days_before,
+        next_step=details.next_step,
         updated_at=now,
     )
     if _schedule_of(details) != _schedule_of(before):
@@ -151,7 +160,7 @@ def edit_task(
 
 def _schedule_of(details: TaskDetails) -> TaskDetails:
     """Only the details that decide when the task is due."""
-    return replace(details, title="", notes=None, show_days_before=None)
+    return replace(details, title="", notes=None, show_days_before=None, next_step=None)
 
 
 def _checked(details: TaskDetails, user: User, now: datetime) -> TaskDetails:
@@ -168,8 +177,14 @@ def _checked(details: TaskDetails, user: User, now: datetime) -> TaskDetails:
     if details.due_date and not 2000 <= details.due_date.year <= 2999:
         raise InvalidTask("Choose a year between 2000 and 2999.")
     details = replace(
-        details, title=title, notes=_checked_text(details.notes), due_time=_minute(details.due_time)
+        details,
+        title=title,
+        notes=_checked_text(details.notes),
+        due_time=_minute(details.due_time),
+        next_step=_checked_step(details.next_step),
     )
+    if details.next_step and details.behaviour is not Behaviour.SOMEDAY:
+        raise InvalidTask("Only projects have a next step.")
     match details.behaviour:
         case Behaviour.RECURRING:
             if not details.due_date:
@@ -224,6 +239,13 @@ def _checked_interval(text: str | None) -> Interval:
         return Interval.parse(text or "")
     except ValueError as error:
         raise InvalidTask("Choose how often: a whole number from 1 to 999.") from error
+
+
+def _checked_step(text: str | None) -> str | None:
+    text = " ".join((text or "").split())
+    if len(text) > MAX_TITLE_LENGTH:
+        raise InvalidTask(f"A next step can be up to {MAX_TITLE_LENGTH} characters.")
+    return text or None
 
 
 def _checked_text(text: str | None) -> str | None:
@@ -342,14 +364,20 @@ def log_progress(
     *,
     now: datetime,
     source: CompletionSource,
+    next_step: str | None = None,
 ) -> Task:
-    """Note some work on a long-term project, which stays open."""
+    """Note some work on a long-term project, which stays open.
+
+    `next_step` replaces the project's next step; "" clears it and None leaves it alone.
+    """
     task = get_task(uow, user, task_id, now=now)
     if task.behaviour is not Behaviour.SOMEDAY or task.status is TaskStatus.DONE:
         raise InvalidTask("Only open projects have a progress log.")
     note = _checked_text(note)
     if note is None:
         raise InvalidTask("Say what you did.")
+    if next_step is not None:
+        task = replace(task, next_step=_checked_step(next_step))
     task = replace(task, updated_at=now)
     uow.tasks.update(task)
     uow.completions.add(

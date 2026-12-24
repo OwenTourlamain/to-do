@@ -46,6 +46,7 @@ def read_task_form(
         show_days_before=show_days_before,
         repeat_after=repeat_after,
         repeat_rule=repeat_rule,
+        next_step=form.get("next_step") if behaviour is Behaviour.SOMEDAY else None,
         target_interval=_interval(form, "target") if behaviour is Behaviour.HABIT else None,
     )
 
@@ -102,6 +103,7 @@ def fill_task_form(details: TaskDetails) -> dict[str, str]:
         "behaviour": details.behaviour,
         "due_date": details.due_date.isoformat() if details.due_date else "",
         "due_time": details.due_time.isoformat("minutes") if details.due_time else "",
+        "next_step": details.next_step or "",
         "show_days_before": str(details.show_days_before or ""),
         "target_count": str(target.count),
         "target_unit": target.unit,

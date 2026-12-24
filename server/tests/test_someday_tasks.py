@@ -1,5 +1,6 @@
 """Long-term projects with a progress log, and putting any task on hold."""
 
+import re
 from datetime import timedelta
 from typing import Any
 from uuid import UUID
@@ -109,19 +110,65 @@ def test_doing_a_waiting_recurring_task_makes_it_active(client: TestClient) -> N
     assert (done["status"], done["waiting"]) == ("active", None)
 
 
+def _bank(client: TestClient) -> list[str]:
+    """The projects on offer, in order."""
+    html = client.get("/projects").text.split('id="projects"')[1].split("</ul>")[0]
+    return re.findall(r'<a class="title"[^>]*>(.*?)</a>', html)
+
+
+def test_the_bank_offers_open_projects_last_worked_on_first(client: TestClient) -> None:
+    tasks = {name: _create(client, title=name) for name in ("a", "b", "c", "new", "held", "done")}
+    for name in ("b", "c", "a"):
+        _post(client, tasks[name], "progress", note=f"Worked on {name}")
+    _post(client, tasks["held"], "wait")
+    _post(client, tasks["done"], "complete")
+    _create(client, title="not a project", behaviour="once")
+    assert _bank(client) == ["a", "c", "b", "new"]
+    html = client.get("/projects").text
+    assert "On hold (1)" in html and "Finished (1)" in html and "Not started yet" in html
+
+
+def test_next_step(client: TestClient) -> None:
+    task = _create(client, next_step=" Buy  wood ")
+    assert task["next_step"] == "Buy wood"
+    assert _post(client, task, "progress", note="Hm")["next_step"] == "Buy wood"
+    assert _post(client, task, "progress", note="Got it", next_step="Cut")["next_step"] == "Cut"
+    assert "<strong>Next:</strong> Cut" in client.get("/projects").text
+    assert _post(client, task, "progress", note="Cut", next_step="")["next_step"] is None
+
+    url = f"/tasks/{task['id']}"
+    client.post(f"{url}/progress", data={"note": "x", "next_step": "Sand"})
+    page = client.post(f"{url}/progress", data={"note": "", "next_step": "Kept"}).text
+    assert 'name="next_step" value="Kept"' in page
+    page = client.post(url, data={"title": "S", "behaviour": "someday", "next_step": "Oil"}).text
+    assert "<h1>Projects</h1>" in page and "Oil" in page
+    once = client.patch(f"{TASKS}/{task['id']}", json={"behaviour": "once"}).json()
+    assert once["next_step"] is None
+
+
+def test_only_projects_have_a_next_step(client: TestClient) -> None:
+    assert client.post(TASKS, json={"title": "x", "next_step": "y"}).status_code == 422
+
+
+def test_add_a_project_starts_as_one(client: TestClient) -> None:
+    assert 'value="someday" checked' in client.get("/tasks/new?kind=someday").text
+
+
 def test_pages(client: TestClient) -> None:
     client.post("/tasks/new", data={"title": "Shelving", "behaviour": "someday"})
     [task] = client.get(TASKS).json()
     url = f"/tasks/{task['id']}"
     assert "Cut wood" in client.post(f"{url}/progress", data={"note": "Cut wood"}).text
-    home = client.get("/").text
-    assert "<h2>Projects</h2>" in home and "Cut wood" in home
+    page = client.get("/projects").text
+    assert "Shelving" in page and "Cut wood" in page
+    assert "Shelving" not in client.get("/").text
 
     form = {"reason": "Brackets", "until": _day(30)}
     assert "Waiting: Brackets, until" in client.post(f"{url}/wait", data=form).text
     assert f'name="until" value="{_day(30)}"' in client.get(url).text
-    home = client.get("/").text
-    assert "<h2>Waiting</h2>" in home and "<h2>Projects</h2>" not in home
+    assert _bank(client) == []
+    assert "On hold (1)" in client.get("/projects").text
+    assert "Shelving" not in client.get("/").text
     assert "Stop waiting" not in client.post(f"{url}/resume").text
 
     for action, data in (("progress", {"note": ""}), ("wait", {"until": "2020-01-01"})):

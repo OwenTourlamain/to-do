@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Projects{% endblock %}
+{% block content %}
+  {% set tab = "projects" %}{% include "_tabs.html" %}
+  <h1>Projects</h1>
+  <main>
+    <p class="hint">Things to work on when you have some free time. <a href="/tasks/new?kind=someday">Add a project</a></p>
+
+    <ul class="projects" id="projects">
+      {% for view in projects %}
+      <li class="project">
+        <a class="title" href="/tasks/{{ view.task.id }}">{{ view.task.title }}</a>
+        {% if view.task.next_step %}<p class="next-step"><strong>Next:</strong> {{ view.task.next_step }}</p>{% endif %}
+        {% if view.latest %}<p class="left-off"><strong>{{ view.latest.when }}:</strong> {{ view.latest.entry.note or view.latest.what }}</p>
+        {% else %}<p class="left-off">Not started yet</p>{% endif %}
+        {% if view.task.notes %}<p class="left-off">{{ view.task.notes }}</p>{% endif %}
+      </li>
+      {% else %}
+      <li class="hint">No projects to work on at the moment.</li>
+      {% endfor %}
+    </ul>
+
+    {% for id, name, views in [("on-hold", "On hold", on_hold), ("finished", "Finished", finished)] if views %}
+    <details class="done" id="{{ id }}">
+      <summary>{{ name }} ({{ views | length }})</summary>
+      <ul class="projects">
+        {% for view in views %}
+        <li class="project">
+          <a class="title" href="/tasks/{{ view.task.id }}">{{ view.task.title }}</a>
+          {% if view.waiting %}<p class="left-off">{{ view.waiting }}</p>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% endfor %}
+  </main>
+  <footer>Version {{ settings.version }} ({{ settings.channel }})</footer>
+{% endblock %}
