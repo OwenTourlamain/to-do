@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Projects{% endblock %}
 {% block content %}
-  {% set tab = "projects" %}{% include "_tabs.html" %}
   <h1>Projects</h1>
   <main>
     <p class="hint">Things to work on when you have some free time. <a href="/tasks/new?kind=someday">Add a project</a></p>
@@ -21,7 +20,7 @@
     </ul>
 
     {% for id, name, views in [("on-hold", "On hold", on_hold), ("finished", "Finished", finished)] if views %}
-    <details class="done" id="{{ id }}">
+    <details class="folded" id="{{ id }}">
       <summary>{{ name }} ({{ views | length }})</summary>
       <ul class="projects">
         {% for view in views %}
@@ -33,6 +32,7 @@
       </ul>
     </details>
     {% endfor %}
+    {% include "_notice.html" %}
   </main>
-  <footer>Version {{ settings.version }} ({{ settings.channel }})</footer>
+  {% include "_footer.html" %}
 {% endblock %}

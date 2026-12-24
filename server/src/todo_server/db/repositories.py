@@ -260,3 +260,18 @@ class CompletionRepository:
             .limit(limit)
         )
         return [_completion(r) for r in self._session.scalars(query)]
+
+    def list_since(self, user_id: UUID, since: datetime) -> list[tuple[Completion, Task]]:
+        """A user's entries from `since` on, each with its (live) task. Newest first."""
+        query = (
+            select(CompletionRow, TaskRow)
+            .join(TaskRow, TaskRow.id == CompletionRow.task_id)
+            .where(
+                CompletionRow.user_id == user_id,
+                CompletionRow.at >= since,
+                CompletionRow.undone_at.is_(None),
+                TaskRow.deleted_at.is_(None),
+            )
+            .order_by(CompletionRow.at.desc(), CompletionRow.id.desc())
+        )
+        return [(_completion(entry), _task(task)) for entry, task in self._session.execute(query)]

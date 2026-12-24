@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ task.title }}{% endblock %}
 {% block content %}
-  <p><a href="{{ list_url }}">&larr; All {{ "projects" if task.behaviour == "someday" else "tasks" }}</a></p>
+  <p class="back"><a href="{{ list_url }}">&larr; All {{ "projects" if task.behaviour == "someday" else "tasks" }}</a></p>
   <h1>{{ task.title }}</h1>
   <main>
     {% if task.status == "done" %}
@@ -31,17 +31,32 @@
 {{ note or "" }}</textarea>
       <label class="when">What&rsquo;s next?
         <input name="next_step" value="{{ task.next_step or '' if next_step is not defined or next_step is none else next_step }}" maxlength="500" autocomplete="off"></label>
-      <button>Log progress</button>
+      <button class="primary">Log progress</button>
       <button formaction="/tasks/{{ task.id }}/complete">Finish project</button>
     </form>
     {% else %}
     <form class="actions" method="post" action="/tasks/{{ task.id }}/complete">
       <input type="hidden" name="due" value="{{ task.next_due or '' }}">
-      <input name="note" value="{{ note or '' }}" aria-label="Note (optional)" placeholder="Note (optional)" maxlength="20000" autocomplete="off">
-      <label class="when">When, if not just now
-        <input type="datetime-local" name="done_at" value="{{ done_at or '' }}" max="{{ local_now }}"></label>
-      <button>Done</button>
+      <button class="primary">{{ "Done just now" if view.target else "Done" }}</button>
       {% if task.behaviour == "recurring" %}<button formaction="/tasks/{{ task.id }}/skip">Skip this time</button>{% endif %}
+      <details class="earlier-fields"{% if action_error or request.query_params.get("earlier") %} open{% endif %}>
+        <summary>Done earlier, or add a note</summary>
+        <div class="fields">
+          <label for="note">Note (optional)</label>
+          <input id="note" name="note" value="{{ note or '' }}" maxlength="20000" autocomplete="off">
+          <p id="ago">I did it</p>
+          <div class="ago" role="group" aria-labelledby="ago">
+            {% for hours, text in [(1, "1 hour ago"), (3, "3 hours ago"), (12, "12 hours ago"), (24, "24 hours ago")] %}
+            <button name="hours_ago" value="{{ hours }}">{{ text }}</button>
+            {% endfor %}
+          </div>
+          <label for="done-at">Or at this time</label>
+          <div class="ago">
+            <input id="done-at" type="datetime-local" name="done_at" value="{{ done_at or '' }}" max="{{ local_now }}">
+            <button>Done then</button>
+          </div>
+        </div>
+      </details>
     </form>
     {% endif %}
 
@@ -60,19 +75,20 @@
     <h2>Details</h2>
     <form class="task-form" method="post" action="/tasks/{{ task.id }}">
       {% include "_task_form.html" %}
-      <button>Save</button>
+      <button class="primary">Save</button>
     </form>
 
     {% if history %}
     <h2>History</h2>
+    {% macro lines(entries, first) %}
     <ol class="history">
-      {% for line in history %}
+      {% for line in entries %}
       <li>
         <div>
           <strong>{{ line.what }}</strong> <span class="when">{{ line.when }}</span>
           {% if line.entry.note %}<p>{{ line.entry.note }}</p>{% endif %}
         </div>
-        {% if loop.first and task.status != "done" and task.behaviour != "once" %}
+        {% if first and loop.first and task.status != "done" and task.behaviour != "once" %}
         <form method="post" action="/tasks/{{ task.id }}/completions/{{ line.entry.id }}/undo">
           <button>Undo</button>
         </form>
@@ -80,10 +96,19 @@
       </li>
       {% endfor %}
     </ol>
+    {% endmacro %}
+    {{ lines(history[:history_shown], true) }}
+    {% if history | length > history_shown %}
+    <details class="folded">
+      <summary>Earlier ({{ history | length - history_shown }})</summary>
+      {{ lines(history[history_shown:], false) }}
+    </details>
+    {% endif %}
     {% endif %}
 
     <form class="delete-task" method="post" action="/tasks/{{ task.id }}/delete" onsubmit="return confirm('Delete this task?')">
-      <button class="danger">Delete task</button>
+      <button class="danger">Delete {{ "project" if task.behaviour == "someday" else "task" }}</button>
     </form>
+    {% include "_notice.html" %}
   </main>
 {% endblock %}

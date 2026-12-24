@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from pages import group, titles
 
 from todo_server.clock import utc_now
 
@@ -122,13 +123,13 @@ def test_pages(client: TestClient) -> None:
         "due_date": "2020-01-02",
     }
     html = client.post("/tasks/new", data=form).text
-    assert "Overdue: Thu 2 Jan 2020, repeats 3 days after it&#39;s done" in html
+    assert "Overdue: Thu 2 Jan 2020</span>, repeats 3 days after it&#39;s done" in html
     [task] = client.get(TASKS).json()
 
     token = _due_token(client, task)
     for _ in range(2):  # the second is a double click
         html = client.post(f"/tasks/{task['id']}/complete", data={"due": token}).text
-    assert "<h2>Later</h2>" in html
+    assert titles(group(html, "later")) == ["Water plants"]
     [entry] = _history(client, task)
 
     page = client.get(f"/tasks/{task['id']}").text

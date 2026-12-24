@@ -8,7 +8,10 @@
   <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}">
 </head>
 <body>
-  {% include "_user_picker.html" %}
+  <header class="top">
+    {% include "_tabs.html" %}
+    {% include "_user_picker.html" %}
+  </header>
   {% block content %}{% endblock %}
   {% include "_env_badge.html" %}
 </body>

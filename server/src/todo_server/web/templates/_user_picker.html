@@ -1,21 +1,10 @@
-{#- Pick who you are in this browser, or add someone. No passwords: this is not a login. -#}
-<header class="user-picker" id="user-picker">
-  <form method="post" action="/users/current">
-    <label for="current-user">User</label>
-    <select id="current-user" name="user_id" autocomplete="off" onchange="this.form.submit()">
-      {% for user in users %}
-      <option value="{{ user.id }}"{% if user.id == current_user.id %} selected{% endif %}>{{ user.name }}</option>
-      {% endfor %}
-    </select>
-    <noscript><button>Switch</button></noscript>
-  </form>
-  <details{% if add_user_error %} open{% endif %}>
-    <summary>Add a user</summary>
-    <form method="post" action="/users">
-      <label for="new-user">Name</label>
-      <input id="new-user" name="name" value="{{ add_user_name or '' }}" maxlength="200" autocomplete="off" required>
-      <button>Add</button>
-      {% if add_user_error %}<p class="error" role="alert">{{ add_user_error }}</p>{% endif %}
-    </form>
-  </details>
-</header>
+{#- Pick who you are in this browser. No passwords: this is not a login. -#}
+<form class="user-picker" id="user-picker" method="post" action="/users/current">
+  <label for="current-user">User</label>
+  <select id="current-user" name="user_id" autocomplete="off" onchange="this.form.submit()">
+    {% for user in users %}
+    <option value="{{ user.id }}"{% if user.id == current_user.id %} selected{% endif %}>{{ user.name }}</option>
+    {% endfor %}
+  </select>
+  <noscript><button>Switch</button></noscript>
+</form>

@@ -89,7 +89,7 @@ def test_pages(client: TestClient) -> None:
         "due_date": "2026-07-01",  # hidden for a habit, so ignored
     }
     assert ">Not done yet</span>" in client.post("/tasks/new", data=form).text
-    assert "<h2>Routines</h2>" in client.get("/").text
+    assert "<h2>Routines worth doing</h2>" in client.get("/").text
     [task] = client.get(TASKS).json()
     _do(client, task, days_ago=2)
     html = client.get("/").text

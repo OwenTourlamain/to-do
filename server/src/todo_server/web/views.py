@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from todo_server.models import Completion, CompletionKind, Due, Task, TriggerKind
+from todo_server.models import Behaviour, Completion, CompletionKind, Due, Task, TriggerKind
 from todo_server.scheduling import Interval, IntervalUnit, is_overdue, split_rule_time
 from todo_server.web.repeats import describe_rule
 
@@ -16,6 +16,7 @@ class TaskView:
     task: Task
     due: str | None
     overdue: bool
+    today: bool  # due today, or before
     later: bool  # not due yet, nor soon enough to show early
     repeats: str | None
     last_done: str | None  # for habits: how long ago
@@ -39,6 +40,7 @@ def view_task(
         task=task,
         due=_describe_when(task, days_left, now, tz),
         overdue=task.due is not None and is_overdue(task.due, now, tz),
+        today=task.due is not None and days_left <= 0,
         later=days_left > (task.show_days_before or 0),
         repeats=_describe_repeat(task),
         last_done=_describe_last_done(task, now, tz),
@@ -110,6 +112,26 @@ def _describe_repeat(task: Task) -> str | None:
 def describe_interval(interval: Interval) -> str:
     unit = str(interval.unit)
     return f"{interval.count} {unit}" if interval.count != 1 else f"1 {unit.removesuffix('s')}"
+
+
+def describe_notice(did: str, view: TaskView) -> str:
+    """Say what just happened to a task, for the message at the bottom of the page."""
+    title = view.task.title
+    match did:
+        case "done" | "skipped" if view.task.behaviour is Behaviour.RECURRING and view.due:
+            due = view.due[0].lower() + view.due[1:] if view.today else view.due
+            return f"{did.capitalize()}: {title}. Next: {due}"
+        case "done" | "skipped" | "saved":
+            return f"{did.capitalize()}: {title}"
+        case "added" if view.task.behaviour in (Behaviour.ONCE, Behaviour.RECURRING):
+            return f"Added: {title}. {view.due or 'No due date'}"
+        case "added":
+            return f"Added: {title}"
+        case "logged":
+            return "Progress saved"
+        case "undone":
+            return f"Put back: {title}"
+    return ""
 
 
 @dataclass(frozen=True, kw_only=True)

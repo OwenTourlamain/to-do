@@ -36,6 +36,8 @@ def read_task_form(
         if form.get("repeat_mode", "after") == "after":
             repeat_after = _interval(form, "repeat")
         else:
+            if due_date is None and form.get("repeat_unit") in ("months", "years"):
+                raise InvalidTask("Choose the first date, so it repeats on the right day.")
             repeat_rule = _rule(form, due_date or today, current)
     return TaskDetails(
         title=form.get("title", ""),

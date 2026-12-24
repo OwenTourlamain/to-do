@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
+from pages import open_tasks
 
 from todo_server.clock import utc_now
 
@@ -23,7 +24,7 @@ def _create(client: TestClient, **body: Any) -> dict[str, Any]:
 
 
 def _open(client: TestClient) -> str:
-    return client.get("/").text.split('id="open-tasks"')[1].split("</ul>")[0]
+    return open_tasks(client.get("/").text)
 
 
 @pytest.mark.parametrize(("due_in", "early"), [(4, True), (5, True), (6, False)])

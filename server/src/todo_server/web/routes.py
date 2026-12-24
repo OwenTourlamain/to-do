@@ -24,11 +24,12 @@ from todo_server.models import (
 from todo_server.services import tasks as task_service
 from todo_server.services.users import InvalidUserName, add_user
 from todo_server.web.forms import fill_task_form, read_date, read_moment, read_task_form
-from todo_server.web.views import TaskView, view_history, view_task
+from todo_server.web.views import TaskView, describe_notice, view_history, view_task
 
 router = APIRouter(include_in_schema=False)
 
 DATED = (Behaviour.ONCE, Behaviour.RECURRING)
+HISTORY_SHOWN = 8  # the rest is folded away
 
 
 async def _form(request: Request) -> dict[str, str]:
@@ -63,12 +64,34 @@ def _view(task: Task, user: User, now: datetime, latest: Completion | None = Non
     return view_task(task, now, task_service.user_timezone(user), stale=stale, latest=latest)
 
 
+def _notice(request: Request, user: User, now: datetime) -> dict[str, Any] | None:
+    """What the last action did, from `?did=done&task=<id>` on the page it led to."""
+    try:
+        task_id = UUID(request.query_params.get("task", ""))
+        with request.app.state.db.unit_of_work() as uow:
+            task = task_service.get_task(uow, user, task_id, now=now)
+            latest = task_service.list_history(uow, user, task_id, now=now, limit=1)
+    except (ValueError, task_service.TaskNotFound):
+        return None
+    did = request.query_params.get("did", "")
+    text = describe_notice(did, _view(task, user, now))
+    undo = latest[0] if latest and did in ("done", "skipped") else None
+    return {"text": text, "task": task, "undo": undo, "did": did} if text else None
+
+
+def _after(url: str, did: str, task_id: UUID) -> RedirectResponse:
+    """Go to a page that says what was just done."""
+    return RedirectResponse(f"{url}?did={did}&task={task_id}", status_code=303)
+
+
 def _tasks_page(
     request: Request, user: User, *, status_code: int = 200, **context: Any
 ) -> HTMLResponse:
     now = utc_now()
     with request.app.state.db.unit_of_work() as uow:
         tasks = task_service.list_tasks(uow, user, now=now)
+        done_today = task_service.list_done_today(uow, user, now=now)
+    tz = task_service.user_timezone(user)
     views = [_view(task, user, now) for task in tasks if task.behaviour is not Behaviour.SOMEDAY]
     active = [view for view in views if view.task.status is TaskStatus.ACTIVE]
     done = [view for view in views if view.task.status is TaskStatus.DONE]
@@ -76,14 +99,22 @@ def _tasks_page(
     habits = [view for view in active if view.task.behaviour is Behaviour.HABIT]
     habits.sort(key=lambda view: (not view.stale, view.task.last_done_at or view.task.created_at))
     dated = [view for view in active if view.task.behaviour in DATED]
+    current = [view for view in dated if not view.later]
     context.setdefault("add_task", {})
     return _page(
         request,
         "tasks.html",
         user,
         status_code=status_code,
-        open_tasks=[view for view in dated if not view.later],
-        habits=habits,
+        overdue=[view for view in current if view.overdue],
+        today=[view for view in current if view.today and not view.overdue],
+        coming_up=[view for view in current if view.task.due and not view.today],
+        any_time=[view for view in current if not view.task.due],
+        stale_habits=[view for view in habits if view.stale],
+        fresh_habits=[view for view in habits if not view.stale],
+        is_new=not tasks,
+        done_today=[(view_history(entry, now, tz), task) for entry, task in done_today],
+        notice=_notice(request, user, now),
         later_tasks=[view for view in dated if view.later],
         waiting_tasks=[view for view in views if view.waiting],
         done_tasks=done,
@@ -108,6 +139,7 @@ def _projects_page(request: Request, user: User) -> HTMLResponse:
         request,
         "projects.html",
         user,
+        notice=_notice(request, user, now),
         projects=[view for view in views if view.task.status is TaskStatus.ACTIVE],
         on_hold=[view for view in views if view.waiting],
         finished=[view for view in views if view.task.status is TaskStatus.DONE],
@@ -145,6 +177,8 @@ def _task_page(
         status_code=status_code,
         task=task,
         hold=_hold_values(task, tz),
+        notice=_notice(request, user, now),
+        history_shown=HISTORY_SHOWN,
         list_url=_list_url(task.behaviour),
         local_now=f"{now.astimezone(tz):%Y-%m-%dT%H:%M}",
         view=_view(task, user, now),
@@ -171,12 +205,12 @@ def projects(request: Request, user: CurrentUser) -> HTMLResponse:
 def create_task(request: Request, form: Form, user: CurrentUser) -> HTMLResponse | RedirectResponse:
     try:
         with request.app.state.db.unit_of_work() as uow:
-            task_service.create_task(
+            task = task_service.create_task(
                 uow, user, read_task_form(form, today=_today(user)), now=utc_now()
             )
     except task_service.InvalidTask as error:
         return _tasks_page(request, user, status_code=422, add_task_error=str(error), add_task=form)
-    return RedirectResponse("/", status_code=303)
+    return _after("/", "added", task.id)
 
 
 @router.get("/tasks/new", response_class=HTMLResponse)
@@ -196,7 +230,7 @@ def create_detailed_task(
             )
     except task_service.InvalidTask as error:
         return _page(request, "task_new.html", user, status_code=422, values=form, error=str(error))
-    return RedirectResponse(_list_url(task.behaviour), status_code=303)
+    return _after(_list_url(task.behaviour), "added", task.id)
 
 
 @router.get("/tasks/{task_id}", response_model=None)
@@ -220,7 +254,7 @@ def edit_task(
             current = task_service.details_of(task, user)
             details = read_task_form(form, today=_today(user), current=current)
             task_service.edit_task(uow, user, task_id, details, now=utc_now())
-            url = _list_url(details.behaviour)
+            url = f"{_list_url(details.behaviour)}?did=saved&task={task_id}"
     except task_service.InvalidTask as error:
         return _task_page(request, user, task_id, status_code=422, values=form, error=str(error))
     return RedirectResponse(url, status_code=303)
@@ -252,7 +286,7 @@ def log_progress(
             note=note,
             next_step=form.get("next_step"),
         )
-    return RedirectResponse(f"/tasks/{task_id}", status_code=303)
+    return _after(f"/tasks/{task_id}", "logged", task_id)
 
 
 @router.post("/tasks/{task_id}/wait", response_model=None)
@@ -300,6 +334,9 @@ def act_on_task(
             task = task_service.get_task(uow, user, task_id, now=now)
             url = _list_url(task.behaviour)
             if action in ("complete", "skip") and _already_moved_on(task, form, now, tz):
+                # A double click still says what the first one did.
+                if task.last_done_at and now - task.last_done_at < timedelta(seconds=3):
+                    url = f"{url}?did=done&task={task_id}"
                 return RedirectResponse(url, status_code=303)
             match action:
                 case "complete":
@@ -310,12 +347,14 @@ def act_on_task(
                         now=now,
                         source=CompletionSource.WEB,
                         note=note,
-                        done_at=read_moment(form, "done_at", tz),
+                        done_at=_done_at(form, now, tz),
                     )
+                    url = f"{url}?did=done&task={task_id}"
                 case "skip":
                     task_service.skip_task(
                         uow, user, task_id, now=now, source=CompletionSource.WEB, note=note
                     )
+                    url = f"{url}?did=skipped&task={task_id}"
                 case "reopen":
                     task_service.reopen_task(uow, user, task_id, now=now)
                 case "delete":
@@ -333,6 +372,15 @@ def act_on_task(
     return RedirectResponse(url, status_code=303)
 
 
+def _done_at(form: Form, now: datetime, tz: ZoneInfo) -> datetime | None:
+    """When it was done, if not just now: "3 hours ago" from a button, or a day and time."""
+    if ago := form.get("hours_ago"):
+        if ago not in ("1", "3", "12", "24"):
+            raise task_service.InvalidTask("Enter the day and time it was done.")
+        return now - timedelta(hours=int(ago))
+    return read_moment(form, "done_at", tz)
+
+
 def _already_moved_on(task: Task, form: Form, now: datetime, tz: ZoneInfo) -> bool:
     """Was this button for an earlier turn of a recurring task, or a double click on a habit?
 
@@ -342,9 +390,8 @@ def _already_moved_on(task: Task, form: Form, now: datetime, tz: ZoneInfo) -> bo
     if task.behaviour is Behaviour.HABIT:
         if task.last_done_at is None:
             return False
-        if earlier := read_moment(form, "done_at", tz):
-            return earlier == task.last_done_at
-        return now - task.last_done_at < timedelta(seconds=3)
+        done_at = _done_at(form, now, tz) or now
+        return abs(done_at - task.last_done_at) < timedelta(seconds=3)
     return (
         task.behaviour is Behaviour.RECURRING
         and "due" in form
@@ -354,15 +401,21 @@ def _already_moved_on(task: Task, form: Form, now: datetime, tz: ZoneInfo) -> bo
 
 @router.post("/tasks/{task_id}/completions/{completion_id}/undo", response_model=None)
 def undo_completion(
-    request: Request, user: CurrentUser, task_id: UUID, completion_id: UUID
+    request: Request, form: Form, user: CurrentUser, task_id: UUID, completion_id: UUID
 ) -> HTMLResponse | RedirectResponse:
+    """`back=list` returns to the list the task is on, for the Undo in the message there."""
+    url = f"/tasks/{task_id}"
     # An entry that is no longer the latest needs no error either: the fresh page shows why.
     with (
         suppress(task_service.TaskNotFound, task_service.InvalidTask),
         request.app.state.db.unit_of_work() as uow,
     ):
+        task = task_service.get_task(uow, user, task_id, now=utc_now())
+        if form.get("back") == "list":
+            url = _list_url(task.behaviour)
         task_service.undo_completion(uow, user, task_id, completion_id, now=utc_now())
-    return RedirectResponse(f"/tasks/{task_id}", status_code=303)
+        url = f"{url}?did=undone&task={task_id}"
+    return RedirectResponse(url, status_code=303)
 
 
 @router.post("/users/current")

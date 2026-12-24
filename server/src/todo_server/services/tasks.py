@@ -502,6 +502,17 @@ def list_history(
     return uow.completions.list_for_task(get_task(uow, user, task_id, now=now).id, limit)
 
 
+def list_done_today(uow: UnitOfWork, user: User, *, now: datetime) -> list[tuple[Completion, Task]]:
+    """What the user did today, of any kind of task, newest first."""
+    tz = user_timezone(user)
+    midnight = due_on(now.astimezone(tz).date(), None, tz).at
+    return [
+        (entry, task)
+        for entry, task in uow.completions.list_since(user.id, midnight)
+        if entry.kind in (CompletionKind.DONE, CompletionKind.PROGRESS)
+    ]
+
+
 def undo_completion(
     uow: UnitOfWork, user: User, task_id: UUID, completion_id: UUID, *, now: datetime
 ) -> Task:

@@ -1,78 +1,100 @@
 {% extends "base.html" %}
 
-{% macro row(view, done) %}
+{% macro row(view, done=false) %}
 {% set task = view.task %}
 <li class="task{% if done %} task--done{% endif %}">
   <form method="post" action="/tasks/{{ task.id }}/{{ 'reopen' if done else 'complete' }}">
     <input type="hidden" name="due" value="{{ task.next_due or '' }}">
-    <button class="tick" aria-label="{{ 'Reopen' if done else 'Complete' }} {{ task.title }}" title="{{ 'Reopen' if done else 'Complete' }}">{% if done %}&#10003;{% endif %}</button>
+    <button class="tick" id="tick-{{ task.id }}" aria-label="{{ 'Reopen' if done else 'Complete' }} {{ task.title }}" title="{{ 'Reopen' if done else 'Complete' }}"><span>{% if done %}&#10003;{% endif %}</span></button>
   </form>
   <div class="body">
     <a class="title" href="/tasks/{{ task.id }}" hx-boost="false">{{ task.title }}</a>
-    {% if view.due and not done %}<span class="due{% if view.overdue %} due--overdue{% endif %}">{% if view.overdue %}Overdue: {% endif %}{{ [view.due, view.repeats] | select | join(", ") }}</span>{% endif %}
-    {% if view.target %}<span class="elapsed{% if view.stale %} due--stale{% endif %}">{{ view.last_done }}</span><span class="due">{{ view.target }}{% if not view.waiting and not done %} &middot; <a href="/tasks/{{ task.id }}" hx-boost="false">Done earlier?</a>{% endif %}</span>{% endif %}
+    {% if view.due and not done %}<span class="due"><span{% if view.overdue %} class="due--overdue"{% endif %}>{% if view.overdue %}Overdue: {% endif %}{{ view.due }}</span>{% if view.repeats %}, {{ view.repeats }}{% endif %}</span>{% endif %}
+    {% if view.target %}<span class="elapsed{% if view.stale %} due--stale{% endif %}">{{ view.last_done }}</span><span class="due">{{ view.target }}</span>{% endif %}
     {% if view.waiting %}<span class="due">{{ view.waiting }}</span>{% endif %}
     {% if task.notes %}<span class="notes">{{ task.notes }}</span>{% endif %}
   </div>
-  <form method="post" action="/tasks/{{ task.id }}/delete" hx-confirm="Delete “{{ task.title }}”?">
-    <button class="delete" aria-label="Delete {{ task.title }}">Delete</button>
-  </form>
+  {% if view.target and not view.waiting and not done %}<a class="earlier" href="/tasks/{{ task.id }}?earlier=1" hx-boost="false" aria-label="{{ task.title }}: done earlier?">Done earlier?</a>{% endif %}
 </li>
 {% endmacro %}
 
+{% macro group(id, name, views) %}
+{% if views %}
+<section>
+  <h2>{{ name }}</h2>
+  <ul class="tasks" data-group="{{ id }}">
+    {% for view in views %}{{ row(view) }}{% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endmacro %}
+
+{#- Folded lists. Only the insides are swapped, so one that is open stays open. #}
+{% macro folded(id, name, views, empty, done=false) %}
+<details class="folded">
+  <summary>{{ name }} (<span id="{{ id }}-count">{{ views | length }}</span>)</summary>
+  <ul class="tasks" id="{{ id }}-tasks">
+    {% for view in views %}{{ row(view, done) }}{% else %}<li class="empty">{{ empty }}</li>{% endfor %}
+  </ul>
+</details>
+{% endmacro %}
+
 {% block content %}
-  {% set tab = "tasks" %}{% include "_tabs.html" %}
   <h1>Tasks</h1>
-  {#- hx-boost sends these forms in the background; only the parts named here are replaced. -#}
-  <main hx-boost="true" hx-push-url="false" hx-target="#open-tasks" hx-swap="outerHTML"
-        hx-select="#open-tasks" hx-select-oob="#habits,#later,#waiting,#done-tasks,#done-count,#user-picker">
+  {#- hx-boost sends these forms in the background; only the parts named here are replaced.
+      show:none keeps the page where it is: boosted forms otherwise scroll to the target. -#}
+  <main hx-boost="true" hx-push-url="false" hx-target="#now" hx-swap="outerHTML show:none"
+        hx-select="#now" hx-select-oob="#later-tasks,#later-count,#waiting-tasks,#waiting-count,#today-tasks,#today-count,#done-tasks,#done-count,#user-picker,#notice:innerHTML">
     <form class="add-task" method="post" action="/tasks" hx-on::after-request="if (event.detail.successful) this.reset()">
       <input name="title" value="{{ add_task.title }}" aria-label="New task" placeholder="New task"
              maxlength="500" pattern=".*\S.*" title="Enter a title" autocomplete="off" required>
-      <input type="date" name="due_date" value="{{ add_task.due_date }}" aria-label="Due date (optional)">
-      <button>Add</button>
+      <label class="add-date"><span>Due (optional)</span>
+        <input type="date" name="due_date" value="{{ add_task.due_date }}"></label>
+      <button class="primary">Add</button>
     </form>
-    <p class="more"><a href="/tasks/new" hx-boost="false">Add with more details</a></p>
+    <p class="more"><a href="/tasks/new" hx-boost="false">Add something that repeats, a routine or a project</a></p>
     {% if add_task_error %}<p class="error" role="alert">{{ add_task_error }}</p>{% endif %}
 
-    <ul class="tasks" id="open-tasks">
-      {% for task in open_tasks %}{{ row(task, false) }}{% else %}<li class="empty">Nothing to do.</li>{% endfor %}
-    </ul>
-
-    {#- Keeps "19 hours ago" true on a page that stays open. #}
-    <section id="habits" hx-get="/" hx-trigger="every 60s" hx-target="this" hx-select="#habits" hx-select-oob="unset">
-      {% if habits %}
-      <h2>{{ habit_name_plural }}</h2>
-      <ul class="tasks" id="habit-tasks">
-        {% for view in habits %}{{ row(view, false) }}{% endfor %}
-      </ul>
+    {#- Asking again every minute keeps "19 hours ago" true on a page that stays open. It is not
+        around the list, because the buttons in there would pick up its settings. #}
+    <div hidden hx-get="/" hx-trigger="every 60s" hx-select-oob="unset"></div>
+    <div id="now">
+      {{ group("overdue", "Overdue", overdue) }}
+      {{ group("today", "Today", today) }}
+      {{ group("routines-stale", habit_name_plural ~ " worth doing", stale_habits) }}
+      {{ group("coming-up", "Coming up", coming_up) }}
+      {{ group("any-time", "Any time", any_time) }}
+      {{ group("routines", (habit_name_plural ~ " on track") if stale_habits else habit_name_plural, fresh_habits) }}
+      {% if not (overdue or today or coming_up or any_time) %}
+      <div class="empty">
+        <p>Nothing to do.</p>
+        {% if is_new %}
+        <p>Type something above to add it, with a date or without. You can also keep track of:</p>
+        <ul>
+          <li><a href="/tasks/new?kind=recurring" hx-boost="false">Something that comes round on a date</a>, like a bill on the 28th or bin day</li>
+          <li><a href="/tasks/new?kind=habit" hx-boost="false">Something you do every so often</a>, to see how long it&rsquo;s been since you last did it</li>
+          <li><a href="/tasks/new?kind=someday" hx-boost="false">A bigger project</a>, to pick up when you have time</li>
+        </ul>
+        {% endif %}
+      </div>
       {% endif %}
-    </section>
+    </div>
 
-    <section id="later">
-      {% if later_tasks %}
-      <h2>Later</h2>
-      <ul class="tasks" id="later-tasks">
-        {% for view in later_tasks %}{{ row(view, false) }}{% endfor %}
-      </ul>
-      {% endif %}
-    </section>
+    {{ folded("later", "Later", later_tasks, "Nothing later.") }}
+    {{ folded("waiting", "On hold", waiting_tasks, "Nothing on hold.") }}
 
-    <section id="waiting">
-      {% if waiting_tasks %}
-      <h2>Waiting</h2>
-      <ul class="tasks" id="waiting-tasks">
-        {% for view in waiting_tasks %}{{ row(view, false) }}{% endfor %}
-      </ul>
-      {% endif %}
-    </section>
-
-    <details class="done">
-      <summary>Done (<span id="done-count">{{ done_tasks | length }}</span>)</summary>
-      <ul class="tasks" id="done-tasks">
-        {% for task in done_tasks %}{{ row(task, true) }}{% else %}<li class="empty">Nothing done yet.</li>{% endfor %}
+    <details class="folded">
+      <summary>Done today (<span id="today-count">{{ done_today | length }}</span>)</summary>
+      <ul class="done-today" id="today-tasks">
+        {% for line, task in done_today %}
+        <li><a class="title" href="/tasks/{{ task.id }}" hx-boost="false">{{ task.title }}</a> <span class="when">{{ line.when }}</span>
+          {% if line.entry.note %}<p>{{ line.entry.note }}</p>{% endif %}</li>
+        {% else %}<li class="empty">Nothing yet today.</li>{% endfor %}
       </ul>
     </details>
+
+    {{ folded("done", "Finished", done_tasks, "Nothing done yet.", true) }}
+    {% include "_notice.html" %}
   </main>
-  <footer>Version {{ settings.version }} ({{ settings.channel }})</footer>
+  {% include "_footer.html" %}
 {% endblock %}

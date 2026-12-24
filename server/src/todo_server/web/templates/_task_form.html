@@ -5,8 +5,13 @@
 
 <fieldset class="kinds">
   <legend>Kind</legend>
-  {% for value, name in [("once", "One-off"), ("recurring", "Repeating"), ("habit", habit_name), ("someday", "Project")] %}
-  <label><input type="radio" name="behaviour" value="{{ value }}"{% if values.behaviour == value %} checked{% endif %}> {{ name }}</label>
+  {% for value, name, about in [
+    ("once", "One-off", "Do it once, with or without a date"),
+    ("recurring", "Repeating", "Comes round on a date, like a bill or bin day"),
+    ("habit", habit_name, "Shows how long it’s been since you last did it"),
+    ("someday", "Project", "Something bigger, for when you have time"),
+  ] %}
+  <label><input type="radio" name="behaviour" value="{{ value }}"{% if values.behaviour == value %} checked{% endif %}> <span>{{ name }} <small>{{ about }}</small></span></label>
   {% endfor %}
 </fieldset>
 
@@ -24,8 +29,8 @@
   <div>
     <span class="not-custom">{{ interval("repeat") }}</span>
     <select name="repeat_mode" aria-label="How it repeats">
-      <option value="after"{% if values.repeat_mode == "after" %} selected{% endif %}>after it&rsquo;s done</option>
-      <option value="schedule"{% if values.repeat_mode == "schedule" %} selected{% endif %}>on a fixed schedule</option>
+      <option value="after"{% if values.repeat_mode == "after" %} selected{% endif %}>after I last did it</option>
+      <option value="schedule"{% if values.repeat_mode == "schedule" %} selected{% endif %}>on set days or dates</option>
       {% if values.repeat_mode == "custom" %}<option value="custom" selected>on a custom schedule</option>{% endif %}
     </select>
     {% if values.repeat_mode == "custom" %}<input type="hidden" name="custom_rule" value="{{ values.custom_rule }}">{% endif %}
@@ -39,12 +44,13 @@
     <option value="date">on the same date, like the 14th</option>
     <option value="weekday"{% if values.month_by == "weekday" %} selected{% endif %}>on the same weekday, like the second Tuesday</option>
   </select>
+  <p class="hint for-monthly for-yearly">It repeats on the day of the date below. For a bill due on the 28th, choose the next 28th.</p>
 </div>
 
 <div class="repeat-fields for-habit">
   <label for="target-count">Aim to do it every</label>
   <div>{{ interval("target") }}</div>
-  <p class="hint">For things where what matters is how long it&rsquo;s been since you last did them. It shows that time and changes colour once your aim has passed, but it&rsquo;s never overdue. If it should come up as due on a date, choose Repeating instead.</p>
+  <p class="hint">Once that long has passed it moves up your list, but it&rsquo;s never overdue. If it has to happen by a date, choose Repeating.</p>
 </div>
 
 <p class="hint for-someday">A project is never due. It waits on the Projects page for when you have time to work on it.</p>

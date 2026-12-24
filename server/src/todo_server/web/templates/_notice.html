@@ -1,0 +1,16 @@
+{#- What the last action did, with a way back. It stays until the next action or page. -#}
+<div id="notice" role="status">
+  {% if notice %}
+  <div class="notice">
+    <p>{{ notice.text }}</p>
+    {% if notice.undo %}
+    <form method="post" action="/tasks/{{ notice.task.id }}/completions/{{ notice.undo.id }}/undo">
+      <input type="hidden" name="back" value="list">
+      <button aria-label="Undo {{ notice.task.title }}">Undo</button>
+    </form>
+    {% elif notice.did in ("added", "saved") %}
+    <a href="/tasks/{{ notice.task.id }}" hx-boost="false" aria-label="Change {{ notice.task.title }}">Change</a>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>

@@ -7,6 +7,7 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
+from pages import open_tasks
 
 from todo_server.clock import utc_now
 from todo_server.models import TaskStatus
@@ -161,14 +162,17 @@ def test_pages(client: TestClient) -> None:
     assert "Cut wood" in client.post(f"{url}/progress", data={"note": "Cut wood"}).text
     page = client.get("/projects").text
     assert "Shelving" in page and "Cut wood" in page
-    assert "Shelving" not in client.get("/").text
+    for project_page in ("/projects", url, "/tasks/new?kind=someday"):
+        assert '<a href="/projects" aria-current="page">' in client.get(project_page).text
+    assert '<a href="/" aria-current="page">' in client.get("/").text
+    assert "Shelving" not in open_tasks(client.get("/").text)
 
     form = {"reason": "Brackets", "until": _day(30)}
     assert "Waiting: Brackets, until" in client.post(f"{url}/wait", data=form).text
     assert f'name="until" value="{_day(30)}"' in client.get(url).text
     assert _bank(client) == []
     assert "On hold (1)" in client.get("/projects").text
-    assert "Shelving" not in client.get("/").text
+    assert "Shelving" not in open_tasks(client.get("/").text)
     assert "Stop waiting" not in client.post(f"{url}/resume").text
 
     for action, data in (("progress", {"note": ""}), ("wait", {"until": "2020-01-01"})):
