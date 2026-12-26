@@ -113,6 +113,12 @@ fun TodoScreens(model: TodoModel) {
                 back = { if (pile.size > 1) change(pile.dropLast(1)) },
             )
             BackHandler(enabled = pile.size > 1, onBack = go.back)
+            LaunchedEffect(model.asked) {
+                val asked = Screen(Place.TASK, model.asked ?: return@LaunchedEffect)
+                model.asked = null
+                menu = false
+                if (asked != pile.last()) change(pile + asked)
+            }
             Box(Modifier.fillMaxSize().background(palette.paper)) {
                 Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), Alignment.TopCenter) {
                     Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {

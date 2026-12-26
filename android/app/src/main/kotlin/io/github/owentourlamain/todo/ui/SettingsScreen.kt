@@ -1,5 +1,7 @@
 package io.github.owentourlamain.todo.ui
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
@@ -23,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.owentourlamain.todo.BuildConfig
 import io.github.owentourlamain.todo.TodoModel
+import io.github.owentourlamain.todo.core.clock
 import io.github.owentourlamain.todo.storage.Theme
 import java.io.IOException
 
@@ -75,6 +78,9 @@ fun SettingsScreen(model: TodoModel) {
             }
         }
 
+        Heading("Notifications")
+        Notifications(model)
+
         Heading("Backup")
         Text("Your tasks are only on this phone. Save a copy somewhere else from time to time.")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -92,6 +98,38 @@ fun SettingsScreen(model: TodoModel) {
             restoring = null
             val answer = model.restore(text)
             say("Copy restored.".takeIf { answer == null }, answer)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Notifications(model: TodoModel) {
+    val context = LocalContext.current
+    var picking by rememberSaveable { mutableStateOf(false) }
+    val allowed = remember(model.overview) { model.canNotify() } // looks again on coming back here
+    val openPhoneSettings = {
+        val page = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        context.startActivity(page.putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+    }
+
+    Tick("When tasks are due", model.notify, model::pickNotify)
+    if (!model.notify) return
+    if (!allowed) {
+        Problem("Notifications are turned off for this app on your phone.")
+        PlainButton("Turn on", onClick = openPhoneSettings)
+        return
+    }
+    val morning = model.morning.clock
+    Hint("Tasks with a time notify then. Whole days and routines notify at $morning.")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PlainButton("Change time") { picking = true }
+        PlainButton("Sound and more", onClick = openPhoneSettings)
+    }
+    if (picking) {
+        PickTime(model.morning, onClose = { picking = false }) {
+            picking = false
+            model.pickMorning(it)
         }
     }
 }

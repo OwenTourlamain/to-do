@@ -44,6 +44,9 @@ class Tasks(private val store: Store, val zone: ZoneId) {
 
     fun all(now: Instant): List<Task> = store.transaction { store.tasks().map { wakeIfTime(it, now) } }
 
+    /** Tasks as they were last left: one whose hold has just run out is still on hold. */
+    fun asLeft(): List<Task> = store.tasks()
+
     fun find(id: UUID, now: Instant): Task? = store.transaction { store.task(id)?.let { wakeIfTime(it, now) } }
 
     fun history(id: UUID, limit: Int? = null): List<Completion> = store.history(id, limit)

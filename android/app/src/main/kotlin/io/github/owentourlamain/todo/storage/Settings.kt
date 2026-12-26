@@ -2,7 +2,10 @@ package io.github.owentourlamain.todo.storage
 
 import android.content.Context
 import androidx.core.content.edit
+import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 enum class Theme { SAME_AS_PHONE, LIGHT, DARK }
 
@@ -24,4 +27,27 @@ class Settings(context: Context) {
         saved.getString("timezone", null)?.let(ZoneId::of)
             ?: ZoneId.systemDefault().also { saved.edit { putString("timezone", it.id) } }
     }
+
+    var notify: Boolean
+        get() = saved.getBoolean("notify", true)
+        set(value) = saved.edit { putBoolean("notify", value) }
+
+    /** When to notify about tasks that are for a whole day. */
+    var morning: LocalTime
+        get() = saved.getString("morning", null)?.let(LocalTime::parse) ?: LocalTime.of(9, 0)
+        set(value) = saved.edit { putString("morning", "$value") }
+
+    /** Up to when reminders have been dealt with. Starts at the first use, so old ones stay quiet. */
+    var remindersChecked: Instant
+        get() {
+            val millis = saved.getLong("reminders_checked", 0)
+            if (millis != 0L) return Instant.ofEpochMilli(millis)
+            return Instant.now().truncatedTo(ChronoUnit.MILLIS).also { remindersChecked = it }
+        }
+        set(value) = saved.edit { putLong("reminders_checked", value.toEpochMilli()) }
+
+    /** Has Android asked whether this app may notify? It should only be asked for once. */
+    var askedToNotify: Boolean
+        get() = saved.getBoolean("asked_to_notify", false)
+        set(value) = saved.edit { putBoolean("asked_to_notify", value) }
 }

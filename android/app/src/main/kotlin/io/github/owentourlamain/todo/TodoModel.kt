@@ -11,7 +11,9 @@ import io.github.owentourlamain.todo.core.Task
 import io.github.owentourlamain.todo.core.TaskForm
 import io.github.owentourlamain.todo.core.TaskView
 import io.github.owentourlamain.todo.core.Tasks
+import io.github.owentourlamain.todo.core.dayIn
 import io.github.owentourlamain.todo.core.describeNotice
+import io.github.owentourlamain.todo.reminders.Reminders
 import io.github.owentourlamain.todo.storage.Settings
 import io.github.owentourlamain.todo.storage.SqliteStore
 import io.github.owentourlamain.todo.storage.Theme
@@ -21,6 +23,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
@@ -28,7 +31,12 @@ import java.util.UUID
 class Notice(val text: String, val undo: (() -> Unit)? = null, val edit: Task? = null)
 
 /** What the screens show, and everything that can be done from them. */
-class TodoModel(private val tasks: Tasks, private val store: SqliteStore, private val settings: Settings) {
+class TodoModel(
+    private val tasks: Tasks,
+    private val store: SqliteStore,
+    private val settings: Settings,
+    private val reminders: Reminders,
+) {
     val zone = tasks.zone
 
     var overview by mutableStateOf(Overview(tasks, now()))
@@ -40,7 +48,18 @@ class TodoModel(private val tasks: Tasks, private val store: SqliteStore, privat
     var theme by mutableStateOf(settings.theme)
         private set
 
+    var notify by mutableStateOf(settings.notify)
+        private set
+
+    var morning by mutableStateOf(settings.morning)
+        private set
+
+    /** A task to open, from a notification. */
+    var asked by mutableStateOf<UUID?>(null)
+
     fun now(): Instant = Instant.now().truncatedTo(ChronoUnit.MILLIS)
+
+    fun today(): LocalDate = now().dayIn(zone)
 
     /** Bring the words up to date: "2 hours ago", and what is late. */
     fun refresh() {
@@ -64,6 +83,22 @@ class TodoModel(private val tasks: Tasks, private val store: SqliteStore, privat
         settings.theme = picked
         theme = picked
     }
+
+    fun pickNotify(on: Boolean) {
+        settings.notify = on
+        notify = on
+        reminders.restart()
+    }
+
+    fun pickMorning(time: LocalTime) {
+        settings.morning = time
+        morning = time
+        reminders.restart()
+    }
+
+    fun canNotify() = reminders.allowed()
+
+    fun find(id: UUID): Task? = tasks.find(id, now())
 
     fun complete(task: Task, note: String? = null, ago: Duration? = null, at: LocalDateTime? = null) = act {
         val now = now()
@@ -121,6 +156,7 @@ class TodoModel(private val tasks: Tasks, private val store: SqliteStore, privat
         }
         notice = null
         refresh()
+        reminders.restart()
         return null
     }
 
@@ -134,6 +170,7 @@ class TodoModel(private val tasks: Tasks, private val store: SqliteStore, privat
             problem.message
         } finally {
             refresh()
+            reminders.update()
         }
     }
 

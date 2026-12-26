@@ -3,6 +3,7 @@ package io.github.owentourlamain.todo.core
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
@@ -12,7 +13,9 @@ data class TaskView(
     val label: String?, // the few words at the end of its row: how late, when due, or last done
     val due: String?,
     val dueDay: LocalDate?,
+    val dueTime: LocalTime?,
     val overdue: Boolean,
+    val daysLate: Long, // 0 if it is due today, or in the future
     val today: Boolean, // due today, or before
     val later: Boolean, // not due yet, nor soon enough to show early
     val often: String?, // how it repeats, or how often a routine should be done
@@ -71,7 +74,9 @@ class Overview(private val tasks: Tasks, val now: Instant) {
             label = if (overdue) describeLateness(-daysLeft, task.due) else due ?: describeLastDone(task),
             due = due,
             dueDay = dueDay,
+            dueTime = task.due?.localParts(zone)?.second,
             overdue = overdue,
+            daysLate = (-daysLeft).coerceAtLeast(0),
             today = task.due != null && daysLeft <= 0,
             later = daysLeft > (task.showDaysBefore ?: 0),
             often = task.targetInterval?.let(::describeEvery) ?: describeRepeat(task),

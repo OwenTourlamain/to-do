@@ -1,11 +1,11 @@
 # Android app (trial)
 
 Works on its own, with no server: tasks are kept on the phone and nothing leaves it.
-There is no syncing and there are no notifications yet.
+There is no syncing yet.
 
 - `core/`: the task rules, dates and wording, in plain Kotlin. The same as the server's, and tested
   against the same cases in `server/tests/fixtures`.
-- `app/`: storage (SQLite) and screens (Jetpack Compose).
+- `app/`: storage (SQLite), notifications and screens (Jetpack Compose).
 
 ## Building
 
@@ -20,3 +20,9 @@ gradle :app:assembleRelease -PsigningFile=/path/to/signing.properties
 `signing.properties` has `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Keep it and the key
 out of the repository. An update only installs over an older version if it is signed with the same
 key, and has a higher `versionCode` in `app/build.gradle.kts`.
+
+## Notifications
+
+`core/.../Reminders.kt` says when each kind of task notifies. They use Android's exact alarms, through
+the `USE_EXACT_ALARM` permission. Google Play limits that to certain kinds of app, so check its policy
+before publishing there.
