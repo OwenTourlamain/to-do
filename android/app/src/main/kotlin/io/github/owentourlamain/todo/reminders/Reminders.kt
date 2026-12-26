@@ -13,7 +13,6 @@ import android.os.Bundle
 import io.github.owentourlamain.todo.MainActivity
 import io.github.owentourlamain.todo.R
 import io.github.owentourlamain.todo.core.Overview
-import io.github.owentourlamain.todo.core.Reminder
 import io.github.owentourlamain.todo.core.ReminderPlan
 import io.github.owentourlamain.todo.core.Task
 import io.github.owentourlamain.todo.core.Tasks
@@ -21,6 +20,7 @@ import io.github.owentourlamain.todo.core.describeReminder
 import io.github.owentourlamain.todo.storage.Settings
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 import java.util.UUID
 
 const val EXTRA_TASK = "task"
@@ -35,11 +35,12 @@ private const val DAILY = "daily"
 private const val GROUP = "due"
 private const val TASK_NOTIFICATION = 1 // each has its task's id as its tag
 private const val SUMMARY_NOTIFICATION = 2
+private const val MOST = 20 // Android shows an app's first 50 notifications, and fewer of a group
 
 /**
  * Notifications about tasks, with Android's own alarms and notifications.
  *
- * One alarm is set at a time, for the next reminder. When it goes off, or whenever else this is
+ * One alarm is set at a time, for whatever comes next. When it goes off, or whenever else this is
  * asked to look, everything that has come up since the last look is shown.
  */
 class Reminders(private val context: Context, private val tasks: Tasks, private val settings: Settings) {
@@ -50,8 +51,8 @@ class Reminders(private val context: Context, private val tasks: Tasks, private 
         // Two channels, so that Android's settings can treat them differently.
         notifications.createNotificationChannels(
             listOf(
-                NotificationChannel(TIMED, "Tasks with a time", NotificationManager.IMPORTANCE_HIGH),
-                NotificationChannel(DAILY, "Whole days and routines", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(TIMED, "When a task's time comes", NotificationManager.IMPORTANCE_HIGH),
+                NotificationChannel(DAILY, "A list each morning", NotificationManager.IMPORTANCE_DEFAULT),
             ),
         )
     }
@@ -62,10 +63,16 @@ class Reminders(private val context: Context, private val tasks: Tasks, private 
     /** Notify about what has come up, and set the alarm for what comes next. */
     fun check() {
         val now = Instant.now().truncatedTo(ChronoUnit.MILLIS)
-        val ready = if (settings.notify) plan(now).ready(now) else emptyList()
+        val plan = plan(now)
+        val nudges = plan.nudges(now).map { it.id }
+        val overview = Overview(tasks, now)
+        val today = if (plan.daily(now)) overview.list.today.take(MOST).map { it.task.id } else emptyList()
         settings.remindersChecked = now
         clearOld()
-        if (ready.isNotEmpty() && allowed()) show(ready, Overview(tasks, now))
+        if (allowed()) {
+            show(today, overview, listed = true)
+            show(nudges - today.toSet(), overview, listed = false)
+        }
         setNextAlarm()
     }
 
@@ -76,7 +83,7 @@ class Reminders(private val context: Context, private val tasks: Tasks, private 
     }
 
     private fun setNextAlarm() {
-        val next = if (settings.notify) plan(Instant.now()).next() else null
+        val next = plan(Instant.now()).next()
         if (next == null) alarms.cancel(alarm()) else setAlarm(next)
     }
 
@@ -87,8 +94,10 @@ class Reminders(private val context: Context, private val tasks: Tasks, private 
     }
 
     /** If the clock was put back, the last look can seem to be in the future. */
-    private fun plan(now: Instant) =
-        ReminderPlan(tasks.asLeft(), minOf(settings.remindersChecked, now), settings.morning, tasks.zone)
+    private fun plan(now: Instant) = ReminderPlan(
+        tasks.asLeft(), minOf(settings.remindersChecked, now), settings.morning, tasks.zone,
+        nudges = settings.notify, daily = settings.daily,
+    )
 
     private fun setAlarm(at: Instant) {
         val exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()
@@ -101,20 +110,30 @@ class Reminders(private val context: Context, private val tasks: Tasks, private 
 
     private fun alarm() = broadcast(Intent(context, ReminderReceiver::class.java).setAction(ACTION_CHECK))
 
-    private fun show(ready: List<Reminder>, overview: Overview) {
-        val many = ready.size > 1
-        for (reminder in ready) {
-            val task = tasks.find(reminder.task.id, overview.now) ?: continue
-            notifications.notify("${task.id}", TASK_NOTIFICATION, notification(task, overview, quiet = many))
+    /**
+     * Each task has its own notification, and Android shows them as one that opens out.
+     *
+     * Today's list makes one sound for all of it, and a nudge makes its own.
+     */
+    private fun show(ids: List<UUID>, overview: Overview, listed: Boolean) {
+        if (ids.isEmpty()) return
+        val quiet = listed && ids.size > 1
+        ids.forEachIndexed { place, id ->
+            val task = tasks.find(id, overview.now) ?: return@forEachIndexed
+            notifications.notify("$id", TASK_NOTIFICATION, notification(task, overview, listed, place, quiet))
         }
         // Android takes a moment to list the new ones, so count them too.
-        val count = (shown().keys + ready.map { "${it.task.id}" }).size
-        if (count > 1) notifications.notify(SUMMARY_NOTIFICATION, summary(count, quiet = !many))
+        summarize((shown().keys + ids.map { "$it" }).size, quiet = !quiet)
     }
 
-    private fun notification(task: Task, overview: Overview, quiet: Boolean): Notification {
+    /** The line above the group. One task on its own needs none. */
+    private fun summarize(count: Int, quiet: Boolean) {
+        if (count > 1) notifications.notify(SUMMARY_NOTIFICATION, summary(count, quiet)) else notifications.cancel(SUMMARY_NOTIFICATION)
+    }
+
+    private fun notification(task: Task, overview: Overview, listed: Boolean, place: Int, quiet: Boolean): Notification {
         val view = overview.view(task)
-        val builder = Notification.Builder(context, if (view.dueTime != null) TIMED else DAILY)
+        val builder = Notification.Builder(context, if (listed) DAILY else TIMED)
             .setSmallIcon(R.drawable.notification)
             .setColor(context.getColor(R.color.launcher_background))
             .setContentTitle(task.title)
@@ -123,18 +142,21 @@ class Reminders(private val context: Context, private val tasks: Tasks, private 
             .setContentIntent(open(task.id))
             .setAutoCancel(true)
             .setGroup(GROUP)
+            .setSortKey("%03d".format(Locale.ROOT, place)) // the same order as in the app
             .addExtras(Bundle().apply { putLong(EXTRA_VERSION, task.updatedAt.toEpochMilli()) })
             .addAction(action("Mark done", ACTION_DONE, task))
         // Several at once make one sound between them.
         if (quiet) builder.setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
-        if (view.movable && view.dueDay != null) builder.addAction(action("Tomorrow", ACTION_TOMORROW, task))
+        // Moving a task that is done several times a day would drop the rest of today.
+        if (view.movable && view.dueDay != null && view.progress == null) builder.addAction(action("Tomorrow", ACTION_TOMORROW, task))
         return builder.build()
     }
 
     private fun summary(count: Int, quiet: Boolean) = Notification.Builder(context, DAILY)
         .setSmallIcon(R.drawable.notification)
         .setColor(context.getColor(R.color.launcher_background))
-        .setContentTitle("$count tasks")
+        .setContentTitle("$count to do")
+        .setStyle(Notification.InboxStyle().setSummaryText("$count to do"))
         .setContentIntent(open(null))
         .setAutoCancel(true)
         .setGroup(GROUP)
@@ -168,7 +190,7 @@ class Reminders(private val context: Context, private val tasks: Tasks, private 
         val shown = shown()
         val old = shown.filter { (tag, version) -> current[tag]?.updatedAt != version }
         for (tag in old.keys) notifications.cancel(tag, TASK_NOTIFICATION)
-        if (shown.size == old.size) notifications.cancel(SUMMARY_NOTIFICATION)
+        if (old.isNotEmpty()) summarize(shown.size - old.size, quiet = true)
     }
 
     /** The tasks that have a notification now, and when they were last changed before it. */

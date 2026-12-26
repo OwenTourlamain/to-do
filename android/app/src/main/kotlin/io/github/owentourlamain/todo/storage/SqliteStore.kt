@@ -14,17 +14,20 @@ import io.github.owentourlamain.todo.core.Store
 import io.github.owentourlamain.todo.core.Task
 import io.github.owentourlamain.todo.core.TaskStatus
 import io.github.owentourlamain.todo.core.Waiting
+import io.github.owentourlamain.todo.core.routineAsRepeat
 import java.time.Instant
+import java.time.ZoneId
 import java.util.UUID
 import org.json.JSONObject
 
 /**
  * Tasks in a SQLite database on the phone. Times are milliseconds since 1970, in UTC.
  *
- * Deleting and undoing only mark a row, as on the server.
+ * Deleting and undoing only mark a row, as on the server. `zone` is only for bringing older
+ * databases up to date.
  */
-class SqliteStore(context: Context) : Store {
-    private val helper = Helper(context)
+class SqliteStore(context: Context, zone: ZoneId) : Store {
+    private val helper = Helper(context, zone)
     private val db get() = helper.writableDatabase
 
     override fun tasks(): List<Task> =
@@ -89,9 +92,9 @@ class SqliteStore(context: Context) : Store {
         put("next_due", task.due?.at?.toEpochMilli())
         put("next_due_all_day", task.due?.allDay ?: false)
         put("last_done_at", task.lastDoneAt?.toEpochMilli())
-        put("target_interval", task.targetInterval?.toString())
         put("show_days_before", task.showDaysBefore)
         put("important", task.important)
+        put("asap", task.asap)
         put("fixed_date", task.fixedDate)
         put("next_step", task.nextStep)
         put("waiting_reason", task.waiting?.reason)
@@ -113,9 +116,9 @@ class SqliteStore(context: Context) : Store {
             trigger = row.text("trigger_json")?.let { triggerFromJson(JSONObject(it)) },
             due = row.due("next_due"),
             lastDoneAt = row.instant("last_done_at"),
-            targetInterval = row.text("target_interval")?.let(Interval::parse),
             showDaysBefore = row.number("show_days_before")?.toInt(),
             important = row.number("important") == 1L,
+            asap = row.number("asap") == 1L,
             fixedDate = row.number("fixed_date") == 1L,
             nextStep = row.text("next_step"),
             waiting = if (status == TaskStatus.WAITING) Waiting(row.text("waiting_reason"), row.instant("waiting_until")) else null,
@@ -141,20 +144,21 @@ class SqliteStore(context: Context) : Store {
         due = row.due("due"),
     )
 
-    private fun <T> SQLiteDatabase.query(sql: String, read: (Cursor) -> T, vararg arguments: String): List<T> =
-        rawQuery(sql, arguments).use { cursor -> buildList { while (cursor.moveToNext()) add(read(cursor)) } }
-
-    private fun Cursor.text(name: String): String? = getColumnIndexOrThrow(name).let { if (isNull(it)) null else getString(it) }
-
-    private fun Cursor.number(name: String): Long? = getColumnIndexOrThrow(name).let { if (isNull(it)) null else getLong(it) }
-
-    private fun Cursor.instant(name: String): Instant? = number(name)?.let(Instant::ofEpochMilli)
-
-    private fun Cursor.due(name: String): Due? = instant(name)?.let { Due(it, number("${name}_all_day") == 1L) }
 }
 
+private fun <T> SQLiteDatabase.query(sql: String, read: (Cursor) -> T, vararg arguments: String): List<T> =
+    rawQuery(sql, arguments).use { cursor -> buildList { while (cursor.moveToNext()) add(read(cursor)) } }
+
+private fun Cursor.text(name: String): String? = getColumnIndexOrThrow(name).let { if (isNull(it)) null else getString(it) }
+
+private fun Cursor.number(name: String): Long? = getColumnIndexOrThrow(name).let { if (isNull(it)) null else getLong(it) }
+
+private fun Cursor.instant(name: String): Instant? = number(name)?.let(Instant::ofEpochMilli)
+
+private fun Cursor.due(name: String): Due? = instant(name)?.let { Due(it, number("${name}_all_day") == 1L) }
+
 /** Makes the tables. To change them later, add 1 to VERSION and the change to `onUpgrade`. */
-private class Helper(context: Context) : SQLiteOpenHelper(context, "todo.db", null, VERSION) {
+private class Helper(context: Context, private val zone: ZoneId) : SQLiteOpenHelper(context, "todo.db", null, VERSION) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -168,9 +172,9 @@ private class Helper(context: Context) : SQLiteOpenHelper(context, "todo.db", nu
                 next_due INTEGER,
                 next_due_all_day INTEGER NOT NULL,
                 last_done_at INTEGER,
-                target_interval TEXT,
                 show_days_before INTEGER,
                 important INTEGER NOT NULL,
+                asap INTEGER NOT NULL,
                 fixed_date INTEGER NOT NULL,
                 next_step TEXT,
                 waiting_reason TEXT,
@@ -199,9 +203,32 @@ private class Helper(context: Context) : SQLiteOpenHelper(context, "todo.db", nu
         db.execSQL("CREATE INDEX completions_by_time ON completions (at)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    /** Android does this in a transaction, so it either all happens or none of it. */
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) toVersion2(db)
+    }
+
+    /** Adds ASAP, and turns routines into tasks that repeat after they were last done. */
+    private fun toVersion2(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE tasks ADD COLUMN asap INTEGER NOT NULL DEFAULT 0")
+        val routines = db.query("SELECT * FROM tasks WHERE behaviour = 'habit'", { row ->
+            val interval = Interval.parse(row.text("target_interval")!!)
+            row.text("id")!! to routineAsRepeat(interval, row.instant("last_done_at"), row.instant("created_at")!!, zone)
+        })
+        for ((id, repeat) in routines) {
+            val (trigger, due) = repeat
+            val values = ContentValues().apply {
+                put("behaviour", Behaviour.RECURRING.code)
+                put("trigger_json", "${triggerToJson(trigger)}")
+                put("next_due", due.at.toEpochMilli())
+                put("next_due_all_day", due.allDay)
+                putNull("target_interval") // nothing uses this column any more
+            }
+            db.update("tasks", values, "id = ?", arrayOf(id))
+        }
+    }
 
     private companion object {
-        const val VERSION = 1
+        const val VERSION = 2
     }
 }

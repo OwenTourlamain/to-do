@@ -72,6 +72,12 @@ fun writeTypedDate(day: LocalDate, at: LocalTime?): String {
     return if (at == null) text else "$text, ${at.clock}"
 }
 
+/** The date in words, with the year only if it isn't this one. */
+fun writeDate(day: LocalDate, today: LocalDate): String {
+    val text = "${day.weekdayName} ${day.dayOfMonth} ${day.monthName}"
+    return if (day.year == today.year) text else "$text ${day.year}"
+}
+
 val LocalDate.weekdayName get() = WEEKDAY_NAMES[dayOfWeek.value - 1]
 val LocalDate.monthName get() = MONTH_NAMES[monthValue - 1]
 val LocalTime.clock: String get() = "%02d:%02d".format(Locale.ROOT, hour, minute)

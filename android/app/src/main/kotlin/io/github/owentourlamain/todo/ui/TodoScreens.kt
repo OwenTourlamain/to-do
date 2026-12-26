@@ -65,7 +65,7 @@ import java.io.Serializable
 import java.util.UUID
 import kotlinx.coroutines.delay
 
-enum class Place { TODO, TIMELINE, PROJECTS, SETTINGS, TASK, FORM }
+enum class Place { TODO, ALL, TIMELINE, PROJECTS, SETTINGS, TASK, FORM }
 
 /** A place in the app, and the task it is about. Serializable, so that Android can bring it back. */
 data class Screen(
@@ -139,11 +139,12 @@ fun TodoScreens(model: TodoModel) {
     }
 }
 
-private val LISTS = setOf(Place.TIMELINE, Place.PROJECTS)
+private val LISTS = setOf(Place.ALL, Place.TIMELINE, Place.PROJECTS)
 
 @Composable
 private fun Content(model: TodoModel, screen: Screen, go: Go) = when (screen.place) {
     Place.TODO -> TodoScreen(model, go)
+    Place.ALL -> AllTasksScreen(model, go)
     Place.TIMELINE -> TimelineScreen(model, go)
     Place.PROJECTS -> ProjectsScreen(model, go)
     Place.SETTINGS -> SettingsScreen(model)
@@ -153,6 +154,7 @@ private fun Content(model: TodoModel, screen: Screen, go: Go) = when (screen.pla
 
 private fun title(screen: Screen) = when (screen.place) {
     Place.TODO -> "To do"
+    Place.ALL -> "All tasks"
     Place.TIMELINE -> "Timeline"
     Place.PROJECTS -> "Projects"
     Place.SETTINGS -> "Settings"
@@ -248,6 +250,7 @@ private fun Menu(open: Boolean, shown: Screen, onClose: () -> Unit, onPick: (Scr
                     onPick(Screen(Place.FORM, project = project))
                 }
                 MenuLink("To do", shown.place == Place.TODO) { onPick(Screen(Place.TODO)) }
+                MenuLink("All tasks", shown.place == Place.ALL) { onPick(Screen(Place.ALL)) }
                 MenuLink("Timeline", shown.place == Place.TIMELINE) { onPick(Screen(Place.TIMELINE)) }
                 MenuLink("Projects", shown.place == Place.PROJECTS) { onPick(Screen(Place.PROJECTS)) }
                 MenuLink("Settings", shown.place == Place.SETTINGS) { onPick(Screen(Place.SETTINGS)) }

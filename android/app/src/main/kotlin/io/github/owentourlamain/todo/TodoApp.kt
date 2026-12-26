@@ -9,7 +9,7 @@ import io.github.owentourlamain.todo.storage.SqliteStore
 /** Owns what lives as long as the app does. */
 class TodoApp : Application() {
     val settings by lazy { Settings(this) }
-    private val store by lazy { SqliteStore(this) }
+    private val store by lazy { SqliteStore(this, settings.zone) }
     private val tasks by lazy { Tasks(store, settings.zone) }
     val reminders by lazy { Reminders(this, tasks, settings) }
     val model by lazy { TodoModel(tasks, store, settings, reminders) }

@@ -34,11 +34,12 @@ class SchedulingTest {
     }
 
     @Test
-    fun `routines that need doing`() = cases.cases("stale").forEach { case ->
-        val stale = isStale(
-            Interval.parse(case.getString("interval")), case.instant("last_done_at"), case.instant("now")!!, case.zone(),
+    fun `what were routines come round when they did before`() = cases.cases("stale").forEach { case ->
+        val now = case.instant("now")!!
+        val (_, due) = routineAsRepeat(
+            Interval.parse(case.getString("interval")), case.instant("last_done_at"), createdAt = now, case.zone(),
         )
-        assertEquals(case.getBoolean("stale"), stale, case.getString("name"))
+        assertEquals(case.getBoolean("stale"), now >= due.at, case.getString("name"))
     }
 
     @Test

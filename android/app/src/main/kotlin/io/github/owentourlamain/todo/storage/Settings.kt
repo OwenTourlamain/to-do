@@ -28,11 +28,17 @@ class Settings(context: Context) {
             ?: ZoneId.systemDefault().also { saved.edit { putString("timezone", it.id) } }
     }
 
+    /** Notify when a task's time comes. */
     var notify: Boolean
         get() = saved.getBoolean("notify", true)
         set(value) = saved.edit { putBoolean("notify", value) }
 
-    /** When to notify about tasks that are for a whole day. */
+    /** Notify each morning with everything for today. */
+    var daily: Boolean
+        get() = saved.getBoolean("daily", notify)
+        set(value) = saved.edit { putBoolean("daily", value) }
+
+    /** When the daily notification comes. */
     var morning: LocalTime
         get() = saved.getString("morning", null)?.let(LocalTime::parse) ?: LocalTime.of(9, 0)
         set(value) = saved.edit { putString("morning", "$value") }

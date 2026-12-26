@@ -9,6 +9,7 @@ import java.util.UUID
 
 const val MAX_TITLE_LENGTH = 500
 const val MAX_NOTES_LENGTH = 20_000
+const val MAX_TIMES = 23 // in a day: more would be every hour
 
 /** The task can't be saved. The message is suitable for showing to the user. */
 class InvalidTask(message: String) : Exception(message)
@@ -22,15 +23,16 @@ data class TaskDetails(
     val dueTime: LocalTime? = null,
     val repeatAfter: Interval? = null, // counted from the last completion
     val repeatRule: String? = null, // or a fixed schedule: an RRULE such as FREQ=WEEKLY;BYDAY=MO
-    val targetInterval: Interval? = null, // how often to do a habit
+    val dueTimes: List<LocalTime> = emptyList(), // instead of dueTime, if it is done several times a day
     val showDaysBefore: Int? = null,
     val nextStep: String? = null, // for a project
     val important: Boolean = false,
+    val asap: Boolean = false,
     val fixedDate: Boolean = false,
 ) {
     /** Only the details that decide when the task is due. */
     val schedule get() = copy(
-        title = "", notes = null, showDaysBefore = null, nextStep = null, important = false, fixedDate = false,
+        title = "", notes = null, showDaysBefore = null, nextStep = null, important = false, asap = false, fixedDate = false,
     )
 }
 
@@ -42,12 +44,12 @@ data class TaskDetails(
  */
 class Tasks(private val store: Store, val zone: ZoneId) {
 
-    fun all(now: Instant): List<Task> = store.transaction { store.tasks().map { wakeIfTime(it, now) } }
+    fun all(now: Instant): List<Task> = store.transaction { store.tasks().map { asOf(it, now) } }
 
     /** Tasks as they were last left: one whose hold has just run out is still on hold. */
     fun asLeft(): List<Task> = store.tasks()
 
-    fun find(id: UUID, now: Instant): Task? = store.transaction { store.task(id)?.let { wakeIfTime(it, now) } }
+    fun find(id: UUID, now: Instant): Task? = store.transaction { store.task(id)?.let { asOf(it, now) } }
 
     fun history(id: UUID, limit: Int? = null): List<Completion> = store.history(id, limit)
 
@@ -56,10 +58,6 @@ class Tasks(private val store: Store, val zone: ZoneId) {
         store.historySince(dueOn(now.dayIn(zone), null, zone).at)
             .filter { it.kind == CompletionKind.DONE || it.kind == CompletionKind.PROGRESS }
             .mapNotNull { entry -> store.task(entry.taskId)?.let { entry to it } }
-
-    /** Is this a habit whose target interval has passed? */
-    fun needsDoing(task: Task, now: Instant) =
-        task.targetInterval != null && isStale(task.targetInterval, task.lastDoneAt, now, zone)
 
     /** The details that describe `task` as it is now, as a starting point for editing it. */
     fun detailsOf(task: Task): TaskDetails {
@@ -71,12 +69,13 @@ class Tasks(private val store: Store, val zone: ZoneId) {
             behaviour = task.behaviour,
             dueDate = date,
             dueTime = if (rule != null) rule.second else time,
+            dueTimes = task.times,
             repeatAfter = (task.trigger as? Trigger.AfterCompletion)?.interval,
             repeatRule = rule?.first,
-            targetInterval = task.targetInterval,
             showDaysBefore = task.showDaysBefore,
             nextStep = task.nextStep,
             important = task.important,
+            asap = task.asap,
             fixedDate = task.fixedDate,
         )
     }
@@ -123,6 +122,7 @@ class Tasks(private val store: Store, val zone: ZoneId) {
                     dueDate = day,
                     dueTime = if (day == null) null else details.dueTime,
                     showDaysBefore = if (day == null) null else details.showDaysBefore,
+                    asap = false,
                 ),
                 now,
             )
@@ -162,8 +162,8 @@ class Tasks(private val store: Store, val zone: ZoneId) {
     /**
      * Log that a task was done, now or at the earlier time `doneAt`.
      *
-     * A recurring task moves on to its next due time, a habit stays open, and others close. Does
-     * nothing if the task is already closed.
+     * A recurring task moves on to its next due time, and others close. Does nothing if the task is
+     * already closed.
      */
     fun complete(id: UUID, now: Instant, doneAt: Instant? = null, note: String? = null): Task =
         finish(id, CompletionKind.DONE, now, doneAt, note)
@@ -183,10 +183,17 @@ class Tasks(private val store: Store, val zone: ZoneId) {
         val status = if (task.status == TaskStatus.DONE) TaskStatus.ACTIVE else task.status
         task.copy(
             status = status,
-            due = if (task.behaviour == Behaviour.RECURRING && latest.due != null) latest.due else task.due,
+            due = if (task.behaviour == Behaviour.RECURRING) latest.due ?: dueWithout(task) else task.due,
             lastDoneAt = store.history(id).firstOrNull { it.kind == CompletionKind.DONE }?.at,
             updatedAt = now,
         ).also(store::save)
+    }
+
+    /** When a task was due before its latest entry, for one from when routines had no due date. */
+    private fun dueWithout(task: Task): Due? {
+        val trigger = task.trigger as? Trigger.AfterCompletion ?: return task.due
+        val before = store.history(task.id).firstOrNull { it.kind == CompletionKind.DONE }
+        return routineAsRepeat(trigger.interval, before?.at, task.createdAt, zone).second
     }
 
     /** Make a done task active again. Its history stays as it is. */
@@ -213,11 +220,12 @@ class Tasks(private val store: Store, val zone: ZoneId) {
             )
             val after = when (task.behaviour) {
                 Behaviour.RECURRING -> {
-                    val due = nextDue(task.trigger, at, task.due)
+                    // Each day has turns of its own, so one from an earlier day doesn't count for today.
+                    val past = task.times.isNotEmpty() && at.dayIn(zone) < now.dayIn(zone)
+                    val due = if (past) task.due else nextDue(task.trigger, at, task.due)
                     // No due time: the schedule has come to its end.
                     open.copy(due = due, status = if (due == null) TaskStatus.DONE else TaskStatus.ACTIVE)
                 }
-                Behaviour.HABIT -> open
                 Behaviour.ONCE, Behaviour.SOMEDAY -> open.copy(status = TaskStatus.DONE)
             }
             store.add(entry)
@@ -235,21 +243,30 @@ class Tasks(private val store: Store, val zone: ZoneId) {
     private fun get(id: UUID, now: Instant): Task =
         find(id, now) ?: throw InvalidTask("That task has been deleted.")
 
-    /** Make a waiting task active again once its time has come. Checked whenever tasks are read. */
+    private fun asOf(task: Task, now: Instant) = wakeIfTime(task, now).startingAgain(now.dayIn(zone))
+
+    /**
+     * Make a waiting task active again once its time has come. Checked whenever tasks are read.
+     *
+     * One with no date is then due that day, or it would come back unnoticed.
+     */
     private fun wakeIfTime(task: Task, now: Instant): Task {
         val until = task.waiting?.until ?: return task
         if (now < until) return task
-        return task.copy(status = TaskStatus.ACTIVE, waiting = null, updatedAt = now).also(store::save)
+        val day = until.dayIn(zone)
+        val undated = task.behaviour == Behaviour.ONCE && task.due == null && !task.asap
+        val awake = if (undated) task.copy(trigger = Trigger.At(day, null, zone), due = dueOn(day, null, zone)) else task
+        return awake.copy(status = TaskStatus.ACTIVE, waiting = null, updatedAt = now).also(store::save)
     }
 
     private fun Task.with(details: TaskDetails) = copy(
         title = details.title,
         notes = details.notes,
         behaviour = details.behaviour,
-        targetInterval = details.targetInterval,
         showDaysBefore = details.showDaysBefore,
         nextStep = details.nextStep,
         important = details.important,
+        asap = details.asap,
         fixedDate = details.fixedDate,
     )
 
@@ -258,7 +275,11 @@ class Tasks(private val store: Store, val zone: ZoneId) {
         val date = details.dueDate ?: return task.copy(trigger = null, due = null)
         if (details.repeatRule != null) {
             val rule = addRuleTime(details.repeatRule, details.dueTime)
-            return task.copy(trigger = Trigger.Schedule(rule, date, zone), due = firstOccurrence(rule, date, now, zone))
+            val first = firstOccurrence(rule, date, now, zone)
+            return task.copy(
+                trigger = Trigger.Schedule(rule, date, zone, details.dueTimes),
+                due = if (details.dueTimes.isEmpty()) first else dueOn(first!!.at.dayIn(zone), details.dueTimes.first(), zone),
+            )
         }
         val trigger = if (details.repeatAfter != null) {
             val timed = details.repeatAfter.unit != IntervalUnit.HOURS
@@ -290,8 +311,9 @@ class Tasks(private val store: Store, val zone: ZoneId) {
         } else {
             ensure(details.repeatRule == null && details.repeatAfter == null) { "Only recurring tasks can repeat." }
         }
-        ensure((details.targetInterval != null) == (details.behaviour == Behaviour.HABIT)) {
-            "Only routines have a target interval, and they need one."
+        ensure(details.dueTimes.isEmpty() || details.repeatRule != null) { "Only tasks on set days can have several times." }
+        ensure(!details.asap || (details.behaviour == Behaviour.ONCE && details.dueDate == null)) {
+            "An ASAP task can't have a due date or repeat."
         }
         ensure(details.dueDate == null || details.behaviour.dated) { "Only one-off and recurring tasks can have a due date." }
         ensure(!details.important || details.behaviour != Behaviour.SOMEDAY) { "Projects can't be marked as important." }
@@ -303,17 +325,28 @@ class Tasks(private val store: Store, val zone: ZoneId) {
         return details
     }
 
-    /** Keep one time of day in `dueTime`, and several in the rule itself. */
+    /**
+     * Keep one time of day in `dueTime`, and several in `dueTimes`.
+     *
+     * A custom rule can have several of its own, which stay in it.
+     */
     private fun checkedRule(given: TaskDetails, now: Instant): TaskDetails {
         val details: TaskDetails
         val first: Due?
         try {
             val (rule, at) = splitRuleTime(given.repeatRule!!)
-            details = given.copy(repeatRule = rule, dueTime = if ("BYHOUR" in rule) null else at ?: given.dueTime)
+            val times = given.dueTimes.map { it.truncatedTo(ChronoUnit.MINUTES) }.distinct().sorted()
+            require(times.isEmpty() || (at == null && "BYHOUR" !in rule))
+            details = given.copy(
+                repeatRule = rule,
+                dueTime = if ("BYHOUR" in rule || times.size > 1) null else at ?: times.firstOrNull() ?: given.dueTime,
+                dueTimes = if (times.size > 1) times else emptyList(),
+            )
             first = firstOccurrence(addRuleTime(rule, details.dueTime), given.dueDate!!, now, zone)
         } catch (_: RuntimeException) {
             throw InvalidTask("That repeat schedule isn't one this app understands.")
         }
+        ensure(details.dueTimes.size <= MAX_TIMES) { "Choose up to $MAX_TIMES times a day. For more, repeat it every hour." }
         ensure(first != null) { "That repeat schedule has no dates left." }
         return details
     }

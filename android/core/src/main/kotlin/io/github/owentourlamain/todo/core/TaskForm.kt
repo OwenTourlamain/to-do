@@ -3,11 +3,13 @@ package io.github.owentourlamain.todo.core
 import java.io.Serializable
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 
 const val UNCLEAR_DATE = "Enter a due date like \"tomorrow 4pm\", \"Fri\" or \"28 Dec\"."
+const val ASAP = "ASAP"
 
-enum class RepeatMode { SCHEDULE, AFTER, ROUTINE }
+enum class RepeatMode { SCHEDULE, AFTER }
 
 /**
  * What is typed and picked on the form for a task or a project, before it is understood.
@@ -24,6 +26,7 @@ data class TaskForm(
     val repeatMode: RepeatMode = RepeatMode.SCHEDULE,
     val weekdays: Set<String> = emptySet(),
     val sameWeekday: Boolean = false,
+    val times: List<LocalTime> = emptyList(), // several times a day, on set days
     val customRule: String? = null, // a schedule that the form can't show, kept as it is
     val important: Boolean = false,
     val fixedDate: Boolean = false,
@@ -32,18 +35,23 @@ data class TaskForm(
 ) : Serializable {
     val repeats get() = repeatUnit != null || customRule != null
 
+    /** ASAP goes where the date would, as a task has one or the other. */
+    val asap get() = behaviour == Behaviour.ONCE && whenText.trim().equals(ASAP, ignoreCase = true)
+
+    /** Can it have several times a day? */
+    val severalTimes get() = repeatUnit != null && repeatMode == RepeatMode.SCHEDULE
+
     /** The kind of task follows from how it repeats, except for projects. */
     val behaviour get() = when {
         project -> Behaviour.SOMEDAY
         !repeats -> Behaviour.ONCE
-        customRule == null && repeatMode == RepeatMode.ROUTINE -> Behaviour.HABIT
         else -> Behaviour.RECURRING
     }
 
-    /** Pick how often it repeats. A fixed schedule can't count in hours. */
+    /** Pick how often it repeats. A fixed schedule can't count in hours, and nothing ASAP repeats. */
     fun repeating(unit: IntervalUnit?): TaskForm {
         val mode = if (unit == IntervalUnit.HOURS && repeatMode == RepeatMode.SCHEDULE) RepeatMode.AFTER else repeatMode
-        return copy(repeatUnit = unit, repeatMode = mode, customRule = null)
+        return copy(repeatUnit = unit, repeatMode = mode, customRule = null, whenText = if (asap && unit != null) "" else whenText)
     }
 
     /**
@@ -53,7 +61,10 @@ data class TaskForm(
      */
     fun read(now: Instant, zone: ZoneId, current: TaskDetails? = null): TaskDetails {
         val dated = behaviour.dated
-        val typed = if (!dated || whenText.isBlank()) {
+        if (dated && !asap && whenText.trim().equals(ASAP, ignoreCase = true)) {
+            throw InvalidTask("A task that repeats can't be ASAP. Choose a date, or leave it empty.")
+        }
+        val typed = if (!dated || asap || whenText.isBlank()) {
             null
         } else {
             readTypedDate(whenText, now.atZone(zone)) ?: throw InvalidTask(UNCLEAR_DATE)
@@ -65,13 +76,14 @@ data class TaskForm(
             notes = notes,
             behaviour = behaviour,
             dueDate = typed?.day,
-            dueTime = typed?.time,
+            dueTime = typed?.time.takeIf { !severalTimes || times.isEmpty() },
+            dueTimes = if (severalTimes) times else emptyList(),
             repeatAfter = if (after) interval() else null,
             repeatRule = if (recurring && !after) rule(typed?.day, now.dayIn(zone), current) else null,
-            targetInterval = if (behaviour == Behaviour.HABIT) interval() else null,
             showDaysBefore = if (dated) days() else null,
             nextStep = if (project) nextStep else null,
             important = important && !project,
+            asap = asap,
             fixedDate = fixedDate && dated,
         )
     }
@@ -115,16 +127,16 @@ data class TaskForm(
                 project = details.behaviour == Behaviour.SOMEDAY,
                 title = details.title,
                 notes = details.notes.orEmpty(),
-                whenText = details.dueDate?.let { writeTypedDate(it, details.dueTime) }.orEmpty(),
+                whenText = if (details.asap) ASAP else details.dueDate?.let { writeTypedDate(it, details.dueTime) }.orEmpty(),
                 important = details.important,
                 fixedDate = details.fixedDate,
                 showDaysBefore = details.showDaysBefore?.toString().orEmpty(),
                 nextStep = details.nextStep.orEmpty(),
             )
-            val interval = details.repeatAfter ?: details.targetInterval
+            val interval = details.repeatAfter
             if (interval != null) {
                 return form.copy(
-                    repeatMode = if (details.repeatAfter != null) RepeatMode.AFTER else RepeatMode.ROUTINE,
+                    repeatMode = RepeatMode.AFTER,
                     repeatCount = "${interval.count}",
                     repeatUnit = interval.unit,
                 )
@@ -136,6 +148,7 @@ data class TaskForm(
                 repeatUnit = fields.every.unit,
                 weekdays = LinkedHashSet(fields.weekdays), // a serializable kind of set
                 sameWeekday = fields.sameWeekday,
+                times = details.dueTimes,
             )
         }
     }

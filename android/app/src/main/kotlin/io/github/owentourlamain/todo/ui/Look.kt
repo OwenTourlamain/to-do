@@ -12,7 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import io.github.owentourlamain.todo.storage.Theme
 
-/** The web app's colours, from its app.css. */
+/** The colours on the design canvas, under the same names. */
 @Immutable
 class Palette(
     val ink: Color,
@@ -26,7 +26,10 @@ class Palette(
     val late: Color,
     val lateFill: Color,
     val onLate: Color,
-    val fixed: Color,
+    val done: Color,
+    val onDone: Color,
+    val doneFill: Color,
+    val onDoneFill: Color,
 )
 
 private val Light = Palette(
@@ -41,7 +44,10 @@ private val Light = Palette(
     late = Color(0xFFB3361D),
     lateFill = Color(0xFFFFB4A3),
     onLate = Color(0xFF4A130A),
-    fixed = Color(0xFF7A5400),
+    done = Color(0xFF1C7438),
+    onDone = Color(0xFFFFFFFF),
+    doneFill = Color(0xFFBDE8C6),
+    onDoneFill = Color(0xFF0F3B1C),
 )
 
 private val Dark = Palette(
@@ -56,7 +62,10 @@ private val Dark = Palette(
     late = Color(0xFFFF9D88),
     lateFill = Color(0xFFFF8F78),
     onLate = Color(0xFF2A1017),
-    fixed = Color(0xFFF0C05A),
+    done = Color(0xFF8ADB9E),
+    onDone = Color(0xFF0B2E16),
+    doneFill = Color(0xFF1E4A2B),
+    onDoneFill = Color(0xFFD8F5DE),
 )
 
 private val LocalPalette = staticCompositionLocalOf { Light }

@@ -10,6 +10,7 @@ import io.github.owentourlamain.todo.core.TaskStatus
 import io.github.owentourlamain.todo.core.Trigger
 import io.github.owentourlamain.todo.core.Waiting
 import io.github.owentourlamain.todo.core.clock
+import io.github.owentourlamain.todo.core.routineAsRepeat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -24,7 +25,10 @@ import org.json.JSONObject
  */
 
 private const val FORMAT = "todo-backup"
-private const val VERSION = 1
+private const val VERSION = 2
+
+/** What version 1 called a task that repeats a while after it was last done. */
+private const val ROUTINE = "habit"
 
 /** Everything there is to keep. */
 class Backup(val tasks: List<Task>, val history: List<Completion>)
@@ -38,11 +42,11 @@ fun Backup.toJson(now: Instant): String = JSONObject()
     .toString(2)
 
 /** Throws an exception of some kind if the text is not a backup that this version can read. */
-fun readBackup(text: String): Backup {
+fun readBackup(text: String, zone: ZoneId): Backup {
     val json = JSONObject(text)
-    require(json.getString("format") == FORMAT && json.getInt("version") == VERSION) { "not a backup" }
+    require(json.getString("format") == FORMAT && json.getInt("version") in 1..VERSION) { "not a backup" }
     val backup = Backup(
-        tasks = json.getJSONArray("tasks").objects().map(::taskFromJson),
+        tasks = json.getJSONArray("tasks").objects().map { taskFromJson(it, zone) },
         history = json.getJSONArray("completions").objects().map(::completionFromJson),
     )
     val ids = backup.tasks.map { it.id }.toSet()
@@ -55,7 +59,10 @@ fun triggerToJson(trigger: Trigger): JSONObject {
         is Trigger.At -> "at" to JSONObject().put("date", "${trigger.date}").putOpt("time", trigger.time?.clock)
         is Trigger.AfterCompletion ->
             "after_completion" to JSONObject().put("interval", "${trigger.interval}").putOpt("time", trigger.time?.clock)
-        is Trigger.Schedule -> "schedule" to JSONObject().put("rrule", trigger.rule).put("start", "${trigger.start}")
+        is Trigger.Schedule -> {
+            val times = JSONArray(trigger.times.map { it.clock }).takeIf { trigger.times.isNotEmpty() }
+            "schedule" to JSONObject().put("rrule", trigger.rule).put("start", "${trigger.start}").putOpt("times", times)
+        }
     }
     return JSONObject().put("kind", kind).put("config", config).put("timezone", trigger.zone.id)
 }
@@ -67,7 +74,12 @@ fun triggerFromJson(json: JSONObject): Trigger {
     return when (val kind = json.getString("kind")) {
         "at" -> Trigger.At(LocalDate.parse(config.getString("date")), time, zone)
         "after_completion" -> Trigger.AfterCompletion(Interval.parse(config.getString("interval")), time, zone)
-        "schedule" -> Trigger.Schedule(config.getString("rrule"), LocalDate.parse(config.getString("start")), zone)
+        "schedule" -> Trigger.Schedule(
+            config.getString("rrule"),
+            LocalDate.parse(config.getString("start")),
+            zone,
+            config.optJSONArray("times")?.let { times -> List(times.length()) { LocalTime.parse(times.getString(it)) } }.orEmpty(),
+        )
         else -> throw IllegalArgumentException("not a supported trigger: $kind")
     }
 }
@@ -83,27 +95,34 @@ private fun taskToJson(task: Task) = JSONObject()
     .put("triggers", JSONArray(listOfNotNull(task.trigger).map(::triggerToJson)))
     .putDue("next_due", task.due)
     .putOpt("last_done_at", task.lastDoneAt?.toString())
-    .putOpt("target_interval", task.targetInterval?.toString())
     .putOpt("show_days_before", task.showDaysBefore)
     .put("important", task.important)
+    .put("asap", task.asap)
     .put("fixed_date", task.fixedDate)
     .putOpt("next_step", task.nextStep)
     .putOpt("waiting", task.waiting?.let { JSONObject().putOpt("reason", it.reason).putOpt("until", it.until?.toString()) })
 
-private fun taskFromJson(json: JSONObject) = Task(
+private fun taskFromJson(json: JSONObject, zone: ZoneId): Task {
+    if (json.getString("behaviour") != ROUTINE) return anyTaskFromJson(json, json.getString("behaviour"))
+    val task = anyTaskFromJson(json, Behaviour.RECURRING.code)
+    val (trigger, due) = routineAsRepeat(Interval.parse(json.getString("target_interval")), task.lastDoneAt, task.createdAt, zone)
+    return task.copy(trigger = trigger, due = due)
+}
+
+private fun anyTaskFromJson(json: JSONObject, behaviour: String) = Task(
     id = UUID.fromString(json.getString("id")),
     title = json.getString("title"),
     notes = json.text("notes"),
-    behaviour = Behaviour.entries.first { it.code == json.getString("behaviour") },
+    behaviour = Behaviour.entries.first { it.code == behaviour },
     status = TaskStatus.entries.first { it.code == json.getString("status") },
     createdAt = Instant.parse(json.getString("created_at")),
     updatedAt = Instant.parse(json.getString("updated_at")),
     trigger = json.getJSONArray("triggers").objects().map(::triggerFromJson).singleOrNull(),
     due = json.due("next_due"),
     lastDoneAt = json.instant("last_done_at"),
-    targetInterval = json.text("target_interval")?.let(Interval::parse),
     showDaysBefore = if (json.isNull("show_days_before")) null else json.getInt("show_days_before"),
     important = json.getBoolean("important"),
+    asap = json.optBoolean("asap"),
     fixedDate = json.getBoolean("fixed_date"),
     nextStep = json.text("next_step"),
     waiting = json.optJSONObject("waiting")?.let { Waiting(it.text("reason"), it.instant("until")) },

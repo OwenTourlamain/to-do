@@ -102,7 +102,6 @@ fun SettingsScreen(model: TodoModel) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Notifications(model: TodoModel) {
     val context = LocalContext.current
@@ -113,18 +112,19 @@ private fun Notifications(model: TodoModel) {
         context.startActivity(page.putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
     }
 
-    Tick("When tasks are due", model.notify, model::pickNotify)
-    if (!model.notify) return
-    if (!allowed) {
-        Problem("Notifications are turned off for this app on your phone.")
-        PlainButton("Turn on", onClick = openPhoneSettings)
-        return
-    }
-    val morning = model.morning.clock
-    Hint("Tasks with a time notify then. Whole days and routines notify at $morning.")
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Tick("A list each morning", model.daily, model::pickDaily)
+    if (model.daily) {
+        Hint("One notification at ${model.morning.clock} with everything for today. Open it out to mark tasks done.")
         PlainButton("Change time") { picking = true }
-        PlainButton("Sound and more", onClick = openPhoneSettings)
+    }
+    Tick("When a task's time comes", model.notify, model::pickNotify)
+    if (model.daily || model.notify) {
+        if (allowed) {
+            PlainButton("Sound and more", onClick = openPhoneSettings)
+        } else {
+            Problem("Notifications are turned off for this app on your phone.")
+            PlainButton("Turn on", onClick = openPhoneSettings)
+        }
     }
     if (picking) {
         PickTime(model.morning, onClose = { picking = false }) {

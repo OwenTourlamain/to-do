@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,10 +37,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.owentourlamain.todo.TodoModel
+import io.github.owentourlamain.todo.core.ASAP
 import io.github.owentourlamain.todo.core.InvalidTask
 import io.github.owentourlamain.todo.core.IntervalUnit
 import io.github.owentourlamain.todo.core.MAX_NOTES_LENGTH
@@ -46,11 +51,14 @@ import io.github.owentourlamain.todo.core.RepeatMode
 import io.github.owentourlamain.todo.core.TaskForm
 import io.github.owentourlamain.todo.core.WEEKDAY_CODES
 import io.github.owentourlamain.todo.core.WEEKDAY_NAMES
+import io.github.owentourlamain.todo.core.clock
 import io.github.owentourlamain.todo.core.dayIn
 import io.github.owentourlamain.todo.core.describeDay
 import io.github.owentourlamain.todo.core.firstOccurrences
 import io.github.owentourlamain.todo.core.readTypedDate
+import io.github.owentourlamain.todo.core.writeDate
 import io.github.owentourlamain.todo.core.writeTypedDate
+import java.time.LocalTime
 
 private val Sentences = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
 private val Digits = KeyboardOptions(keyboardType = KeyboardType.Number)
@@ -108,7 +116,7 @@ fun FormScreen(model: TodoModel, screen: Screen, go: Go) {
         if (id != null && form.project) PlainButton("Change to a task") { form = form.copy(project = false) }
     }
     if (deleting && id != null) {
-        Confirm("Delete “${form.title}”?", "Delete", onNo = { deleting = false }) {
+        ConfirmDelete(form.title, onNo = { deleting = false }) {
             deleting = false
             model.delete(id)
             go.back()
@@ -124,9 +132,15 @@ private fun DueField(model: TodoModel, form: TaskForm, onChange: (TaskForm) -> U
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Field("Due", form.whenText, { onChange(form.copy(whenText = it)) }, placeholder = "tomorrow 4pm", maxLength = 100) {
             IconButton("Pick a date") { picking = true }
+            if (!form.repeats) {
+                Choice(ASAP, form.asap, Modifier.width(64.dp).height(56.dp), Role.Checkbox) {
+                    onChange(form.copy(whenText = if (form.asap) "" else ASAP))
+                }
+            }
         }
-        val meaning = typed?.let { writeTypedDate(it.day, it.time) }
-        if (meaning != null && meaning != form.whenText) Hint(meaning)
+        if (typed != null && writeTypedDate(typed.day, typed.time) != form.whenText) {
+            Hint(listOfNotNull(writeDate(typed.day, now.toLocalDate()), typed.time?.clock).joinToString())
+        }
     }
     if (picking) {
         PickDate(typed?.day, onClose = { picking = false }) {
@@ -166,7 +180,6 @@ private fun RepeatFields(model: TodoModel, form: TaskForm, onChange: (TaskForm) 
         for ((mode, name) in listOf(
             RepeatMode.SCHEDULE to "Set days",
             RepeatMode.AFTER to "After last done",
-            RepeatMode.ROUTINE to "Routine",
         )) {
             if (mode == RepeatMode.SCHEDULE && unit == IntervalUnit.HOURS) continue
             Choice(name, form.repeatMode == mode, Modifier.weight(1f).fillMaxHeight()) { onChange(form.copy(repeatMode = mode)) }
@@ -193,8 +206,31 @@ private fun RepeatFields(model: TodoModel, form: TaskForm, onChange: (TaskForm) 
             }
         }
     }
+    Times(form, onChange)
     val dates = remember(form, model.overview) { firstDates(model, form) }
     if (dates.isNotEmpty()) Hint(dates)
+}
+
+/** For a task that is done several times a day. Each time is a button that takes it away. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Times(form: TaskForm, onChange: (TaskForm) -> Unit) {
+    var picking by rememberSaveable { mutableStateOf(false) }
+    Label("Several times a day")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (time in form.times) {
+            PlainButton("${time.clock}  ✕", Modifier.semantics { contentDescription = "Remove ${time.clock}" }) {
+                onChange(form.copy(times = form.times - time))
+            }
+        }
+        PlainButton("Add a time") { picking = true }
+    }
+    if (picking) {
+        PickTime(LocalTime.of(if (form.times.isEmpty()) 8 else 18, 0), onClose = { picking = false }) {
+            picking = false
+            onChange(form.copy(times = (form.times + it).distinct().sorted()))
+        }
+    }
 }
 
 /** The first few dates of the schedule on the form. Empty while it can't tell. */

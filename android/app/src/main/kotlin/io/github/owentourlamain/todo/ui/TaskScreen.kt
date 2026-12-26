@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.owentourlamain.todo.TodoModel
+import io.github.owentourlamain.todo.core.ASAP
 import io.github.owentourlamain.todo.core.Behaviour
 import io.github.owentourlamain.todo.core.HistoryLine
 import io.github.owentourlamain.todo.core.MAX_NOTES_LENGTH
@@ -68,14 +69,17 @@ fun TaskScreen(model: TodoModel, id: UUID, doneEarlier: Boolean, go: Go) {
                 lineHeight = 30.sp,
                 fontWeight = FontWeight.Bold,
             )
-            if (view.label != null && !done) DueLabel(view)
+            if (view.overdue && !done) DueLabel(view.label!!, late = true)
         }
-        val facts = listOfNotNull(
+        val facts = if (done) emptyList() else listOfNotNull(
+            ASAP.takeIf { task.asap },
             view.often,
-            view.due?.takeIf { view.overdue }?.let { if (view.often != null) "due $it" else "Due $it" },
+            view.due?.let { "Due: $it" },
+            view.progress?.words,
+            "Important".takeIf { task.important },
             "Fixed date".takeIf { task.fixedDate },
         )
-        if (facts.isNotEmpty()) Hint(facts.joinToString(", "))
+        for (fact in facts) Hint(fact)
         view.waiting?.let {
             Text(it)
             PlainButton("Take off hold") { problem = model.resume(task) }

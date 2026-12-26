@@ -1,6 +1,7 @@
 package io.github.owentourlamain.todo.core
 
 import java.time.LocalDate
+import java.time.LocalTime
 
 /*
  * The task form's fixed schedules: from form fields to a repeat rule, and into words.
@@ -86,7 +87,31 @@ fun readRule(rule: String): RuleFields? {
 fun describeInterval(interval: Interval) =
     if (interval.count == 1) "1 ${interval.unit.singular}" else "${interval.count} ${interval.unit.plural}"
 
-fun describeEvery(interval: Interval) = "Every ${describeInterval(interval).removePrefix("1 ")}"
+fun describeEvery(interval: Interval) = if (interval.count > 1) {
+    "Every ${describeInterval(interval)}"
+} else {
+    when (interval.unit) {
+        IntervalUnit.HOURS -> "Hourly"
+        IntervalUnit.DAYS -> "Daily"
+        IntervalUnit.WEEKS -> "Weekly"
+        IntervalUnit.MONTHS -> "Monthly"
+        IntervalUnit.YEARS -> "Yearly"
+    }
+}
+
+/** "Morning and evening" if that says it all, or else "4 times a day". */
+fun describeTimes(times: List<LocalTime>): String {
+    val parts = times.map {
+        when (it.hour) {
+            in 4..11 -> "morning"
+            in 12..16 -> "afternoon"
+            in 17..20 -> "evening"
+            else -> "night"
+        }
+    }
+    if (parts.size > 3 || parts.distinct().size < parts.size) return "${times.size} times a day"
+    return "${parts.dropLast(1).joinToString()} and ${parts.last()}".replaceFirstChar(Char::uppercase)
+}
 
 fun describeRule(rule: String): String {
     val fields = readRule(rule) ?: return "Custom schedule"

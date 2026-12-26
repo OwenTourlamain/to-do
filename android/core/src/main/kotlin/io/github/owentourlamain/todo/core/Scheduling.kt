@@ -68,10 +68,6 @@ fun dueAfter(interval: Interval, moment: Instant, at: LocalTime?, zone: ZoneId):
     return dueOn(interval.afterDay(moment.dayIn(zone)), at, zone)
 }
 
-/** Is it time to do a habit again? One that has never been done always is. */
-fun isStale(interval: Interval, lastDoneAt: Instant?, now: Instant, zone: ZoneId) =
-    lastDoneAt == null || now >= dueAfter(interval, lastDoneAt, null, zone).at
-
 /** A timed task is overdue once its time passes; an all-day one when its day is over. */
 fun isOverdue(due: Due, now: Instant, zone: ZoneId) =
     if (due.allDay) now.dayIn(zone) > due.at.dayIn(zone) else now > due.at
@@ -111,7 +107,41 @@ fun firstOccurrences(rule: String, start: LocalDate, now: Instant, zone: ZoneId,
  */
 fun nextDue(trigger: Trigger?, doneAt: Instant, due: Due? = null): Due? = when (trigger) {
     is Trigger.Schedule ->
-        nextOccurrence(trigger.rule, trigger.start, if (due == null) doneAt else maxOf(doneAt, due.at), trigger.zone)
+        if (trigger.times.isNotEmpty() && due != null) {
+            turnsFrom(trigger, due).elementAtOrNull(1)
+        } else {
+            nextOccurrence(trigger.rule, trigger.start, if (due == null) doneAt else maxOf(doneAt, due.at), trigger.zone)
+        }
     is Trigger.AfterCompletion -> dueAfter(trigger.interval, doneAt, trigger.time, trigger.zone)
     is Trigger.At, null -> null
 }
+
+/** `due` and every turn after it, for a task that is done several times a day. */
+fun turnsFrom(trigger: Trigger.Schedule, due: Due): Sequence<Due> {
+    val (first, at) = due.localParts(trigger.zone)
+    val days = occurrences(trigger.rule, trigger.start).map { it.toLocalDate() }.filter { it > first }
+    return trigger.times.asSequence().filter { at == null || it >= at }.map { first to it }
+        .plus(days.flatMap { day -> trigger.times.map { day to it } })
+        .map { (day, time) -> dueOn(day, time, trigger.zone) }
+}
+
+/**
+ * The task as it is on `today`, if it is done several times a day.
+ *
+ * Each day starts again, so turns that were missed on an earlier day are left behind.
+ */
+fun Task.startingAgain(today: LocalDate): Task {
+    val schedule = trigger as? Trigger.Schedule ?: return this
+    if (schedule.times.isEmpty() || due == null || due.at.dayIn(schedule.zone) >= today) return this
+    val day = occurrences(schedule.rule, schedule.start).map { it.toLocalDate() }.firstOrNull { it >= today } ?: return this
+    return copy(due = dueOn(day, schedule.times.first(), schedule.zone))
+}
+
+/**
+ * What a routine became. They were a kind of their own, with no due date, until version 0.3.
+ *
+ * Now they repeat after they were last done. One that was never done is due from when it was added.
+ */
+fun routineAsRepeat(interval: Interval, lastDoneAt: Instant?, createdAt: Instant, zone: ZoneId): Pair<Trigger, Due> =
+    Trigger.AfterCompletion(interval, null, zone) to
+        (lastDoneAt?.let { dueAfter(interval, it, null, zone) } ?: dueOn(createdAt.dayIn(zone), null, zone))

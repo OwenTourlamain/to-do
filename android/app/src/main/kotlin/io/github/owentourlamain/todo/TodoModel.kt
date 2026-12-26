@@ -3,6 +3,7 @@ package io.github.owentourlamain.todo
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.github.owentourlamain.todo.core.Behaviour
 import io.github.owentourlamain.todo.core.Completion
 import io.github.owentourlamain.todo.core.Did
 import io.github.owentourlamain.todo.core.InvalidTask
@@ -51,6 +52,9 @@ class TodoModel(
     var notify by mutableStateOf(settings.notify)
         private set
 
+    var daily by mutableStateOf(settings.daily)
+        private set
+
     var morning by mutableStateOf(settings.morning)
         private set
 
@@ -85,8 +89,15 @@ class TodoModel(
     }
 
     fun pickNotify(on: Boolean) {
+        settings.daily = daily // it follows this one until it is set
         settings.notify = on
         notify = on
+        reminders.restart()
+    }
+
+    fun pickDaily(on: Boolean) {
+        settings.daily = on
+        daily = on
         reminders.restart()
     }
 
@@ -112,10 +123,14 @@ class TodoModel(
     }
 
     fun move(task: Task, day: LocalDate) = act {
-        val before = task.due?.at?.atZone(zone)?.toLocalDate()
+        val before = tasks.detailsOf(task)
         val moved = tasks.move(task.id, day, now())
         tell(Did.MOVED, moved, undo = {
-            tasks.move(task.id, before, now())
+            if (task.behaviour == Behaviour.ONCE) {
+                tasks.edit(task.id, before, now())
+            } else {
+                tasks.move(task.id, before.dueDate, now())
+            }
             tell(Did.UNDONE, moved)
         })
     }
@@ -150,7 +165,7 @@ class TodoModel(
     /** Null if all went well, or what was wrong. Nothing changes if anything was. */
     fun restore(text: String): String? {
         try {
-            store.restore(readBackup(text))
+            store.restore(readBackup(text, zone))
         } catch (_: Exception) { // whatever is wrong with the file, the answer is the same
             return "That file isn't a copy saved by this app."
         }

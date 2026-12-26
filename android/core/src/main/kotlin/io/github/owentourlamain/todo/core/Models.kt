@@ -10,7 +10,6 @@ import java.util.UUID
 enum class Behaviour(val code: String) {
     ONCE("once"),
     RECURRING("recurring"),
-    HABIT("habit"),
     SOMEDAY("someday"),
     ;
 
@@ -37,8 +36,18 @@ sealed interface Trigger {
     /** Counted from the last time it was done or skipped. */
     data class AfterCompletion(val interval: Interval, val time: LocalTime?, override val zone: ZoneId) : Trigger
 
-    /** `rule` is an iCalendar RRULE, counted from `start`. */
-    data class Schedule(val rule: String, val start: LocalDate, override val zone: ZoneId) : Trigger
+    /**
+     * `rule` is an iCalendar RRULE, counted from `start`.
+     *
+     * `times` is for a task that is done several times on each of its days. They are in order, and
+     * `rule` then has no time of its own.
+     */
+    data class Schedule(
+        val rule: String,
+        val start: LocalDate,
+        override val zone: ZoneId,
+        val times: List<LocalTime> = emptyList(),
+    ) : Trigger
 }
 
 data class Task(
@@ -52,13 +61,16 @@ data class Task(
     val trigger: Trigger? = null,
     val due: Due? = null,
     val lastDoneAt: Instant? = null,
-    val targetInterval: Interval? = null, // how often a habit should be done
     val showDaysBefore: Int? = null, // bring it to attention this long before it is due
     val important: Boolean = false,
+    val asap: Boolean = false, // to do now, but with no date that it could be late for
     val fixedDate: Boolean = false, // its date can't be moved, as with a bill or a bin day
     val nextStep: String? = null, // what to do next on a project
     val waiting: Waiting? = null, // set while the status is waiting
-)
+) {
+    /** When it is done on each of its days, if that is several times. */
+    val times get() = (trigger as? Trigger.Schedule)?.times.orEmpty()
+}
 
 data class Completion(
     val id: UUID,
