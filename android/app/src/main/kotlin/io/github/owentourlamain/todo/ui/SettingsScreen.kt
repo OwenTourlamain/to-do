@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.owentourlamain.todo.BuildConfig
 import io.github.owentourlamain.todo.TodoModel
+import io.github.owentourlamain.todo.core.LIST_COMES_BACK
 import io.github.owentourlamain.todo.core.clock
 import io.github.owentourlamain.todo.storage.Theme
 import java.io.IOException
@@ -106,18 +107,36 @@ fun SettingsScreen(model: TodoModel) {
 private fun Notifications(model: TodoModel) {
     val context = LocalContext.current
     var picking by rememberSaveable { mutableStateOf(false) }
+    var listNote by rememberSaveable { mutableStateOf<String?>(null) }
     val allowed = remember(model.overview) { model.canNotify() } // looks again on coming back here
     val openPhoneSettings = {
         val page = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
         context.startActivity(page.putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
     }
 
-    Tick("A list each morning", model.daily, model::pickDaily)
+    Tick("Today's list", model.daily) { on ->
+        listNote = null
+        model.pickDaily(on)
+    }
     if (model.daily) {
-        Hint("One notification at ${model.morning.clock} with everything for today. Open it out to mark tasks done.")
-        PlainButton("Change time") { picking = true }
+        Hint(
+            "Stays in your notifications from ${model.morning.clock} until everything is done. " +
+                "If you swipe it away, it comes back after ${LIST_COMES_BACK.toMinutes()} minutes.",
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PlainButton("Change time") { picking = true }
+            if (allowed) {
+                PlainButton("Put it back now") {
+                    listNote = if (model.showListNow()) "It's in your notifications." else "There's nothing to do today."
+                }
+            }
+        }
+        listNote?.let { Text(it) }
     }
     Tick("When a task's time comes", model.notify, model::pickNotify)
+    if (model.notify) {
+        Hint("Reminds you once more if it isn't done after an hour. Important tasks keep reminding you.")
+    }
     if (model.daily || model.notify) {
         if (allowed) {
             PlainButton("Sound and more", onClick = openPhoneSettings)

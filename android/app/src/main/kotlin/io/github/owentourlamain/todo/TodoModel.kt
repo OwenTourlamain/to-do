@@ -107,6 +107,9 @@ class TodoModel(
         reminders.restart()
     }
 
+    /** Put today's list back in the notifications. False if there is nothing on it. */
+    fun showListNow() = reminders.showListNow()
+
     fun canNotify() = reminders.allowed()
 
     fun find(id: UUID): Task? = tasks.find(id, now())

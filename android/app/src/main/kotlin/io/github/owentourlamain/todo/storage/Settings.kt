@@ -6,6 +6,8 @@ import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import kotlin.properties.ReadWriteProperty
+import kotlin.reflect.KProperty
 
 enum class Theme { SAME_AS_PHONE, LIGHT, DARK }
 
@@ -33,12 +35,12 @@ class Settings(context: Context) {
         get() = saved.getBoolean("notify", true)
         set(value) = saved.edit { putBoolean("notify", value) }
 
-    /** Notify each morning with everything for today. */
+    /** Keep today's list in the notifications. */
     var daily: Boolean
         get() = saved.getBoolean("daily", notify)
         set(value) = saved.edit { putBoolean("daily", value) }
 
-    /** When the daily notification comes. */
+    /** When today's list comes. */
     var morning: LocalTime
         get() = saved.getString("morning", null)?.let(LocalTime::parse) ?: LocalTime.of(9, 0)
         set(value) = saved.edit { putString("morning", "$value") }
@@ -52,8 +54,25 @@ class Settings(context: Context) {
         }
         set(value) = saved.edit { putLong("reminders_checked", value.toEpochMilli()) }
 
+    /** When today's list was last swiped away. */
+    var listSwiped: Instant? by moment("list_swiped")
+
+    /** When today's list was last asked for. */
+    var listAsked: Instant? by moment("list_asked")
+
+    /** When a nudge last made a sound. */
+    var lastRang: Instant? by moment("last_rang")
+
     /** Has Android asked whether this app may notify? It should only be asked for once. */
     var askedToNotify: Boolean
         get() = saved.getBoolean("asked_to_notify", false)
         set(value) = saved.edit { putBoolean("asked_to_notify", value) }
+
+    private fun moment(name: String) = object : ReadWriteProperty<Settings, Instant?> {
+        override fun getValue(thisRef: Settings, property: KProperty<*>): Instant? =
+            saved.getLong(name, 0).takeIf { it != 0L }?.let(Instant::ofEpochMilli)
+
+        override fun setValue(thisRef: Settings, property: KProperty<*>, value: Instant?) =
+            saved.edit { putLong(name, value?.toEpochMilli() ?: 0) }
+    }
 }

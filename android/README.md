@@ -23,7 +23,7 @@ key, and has a higher `versionCode` in `app/build.gradle.kts`.
 
 ## Notifications
 
-`core/.../Reminders.kt` says when they come: a nudge when a task's time comes, and each morning everything
-for today as one group. They use Android's exact alarms, through
-the `USE_EXACT_ALARM` permission. Google Play limits that to certain kinds of app, so check its policy
-before publishing there.
+`core/.../Reminders.kt` says when they come, with the rules for each kind of task at the top. There are two
+groups: nudges, and today's list, which stays from the morning until everything is done and comes back if
+it is swiped away. They use Android's exact alarms, through the `USE_EXACT_ALARM` permission. Google Play
+limits that to certain kinds of app, so check its policy before publishing there.

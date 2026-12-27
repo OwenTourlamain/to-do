@@ -22,6 +22,7 @@ class ReminderReceiver : BroadcastReceiver() {
         when (intent.action) {
             ACTION_DONE -> if (same) model.complete(task)
             ACTION_TOMORROW -> if (same) model.move(task, model.today().plusDays(1))
+            ACTION_SWIPED -> app.reminders.swiped()
         }
         app.reminders.check()
         model.refresh()
